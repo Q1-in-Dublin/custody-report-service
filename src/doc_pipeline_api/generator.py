@@ -1,5 +1,9 @@
+import csv
+import json
 import random
 import string
+from collections import defaultdict
+from pathlib import Path
 
 from doc_pipeline_api.models import Holding
 from doc_pipeline_api.validation import make_isin
@@ -7,6 +11,7 @@ from doc_pipeline_api.validation import make_isin
 CUSTODIANS = ["Pershing", "Citi", "BNY"]
 COUNTRIES = ["US", "IE", "GB", "DE"]
 CURRENCIES = ["USD", "EUR", "GBP"]
+FIELDS = ["custodian", "isin", "quantity", "price", "currency"]
 
 
 def random_isin(rng: random.Random) -> str:
@@ -17,7 +22,8 @@ def random_isin(rng: random.Random) -> str:
 
 
 def generate_holdings(rows: int, seed: int) -> list[Holding]:
-
+    """Generate deterministic synthetic holdings:
+    same seed, same result."""
     rng = random.Random(seed)
     holdings = []
 
@@ -28,7 +34,76 @@ def generate_holdings(rows: int, seed: int) -> list[Holding]:
                 isin=random_isin(rng),
                 quantity=float(rng.randint(1, 1000)),
                 price=round(rng.uniform(1, 500), 2),
-                currency=random.choice(CURRENCIES),
+                currency=rng.choice(CURRENCIES),
             )
         )
     return holdings
+
+
+def to_row(h: Holding) -> dict[str, str]:
+    return {
+        "custodian": h.custodian,
+        "isin": h.isin,
+        "quantity": str(h.quantity),
+        "price": str(h.price),
+        "currency": h.currency,
+    }
+
+
+def corrupt(row: dict[str, str], rng: random.Random) -> dict[str, str]:
+    bad = dict(row)
+    kind = rng.choice(["text", "empty", "comma", "inf", "isin"])
+
+    if kind == "text":
+        bad["price"] = "abc"
+    elif kind == "empty":
+        bad["price"] = ""
+    elif kind == "comma":
+        bad["price"] = ","
+    elif kind == "inf":
+        bad["price"] = "inf"
+    elif kind == "isin":
+        last = int(row["isin"][-1])
+        wrong = (last + 1) % 10
+        bad["isin"] = row["isin"][:-1] + str(wrong)
+    return bad
+
+
+def build_dataset(
+    rows: int, seed: int, error_rate: float
+) -> tuple[list[dict[str, str]], dict]:
+    rng = random.Random(seed)
+    holdings = generate_holdings(rows, seed)
+
+    csv_rows = []
+    skipped_lines = []
+
+    totals: defaultdict[str, float] = defaultdict(float)
+
+    for line_no, h in enumerate(holdings, start=2):
+        row = to_row(h)
+
+        if rng.random() < error_rate:
+            csv_rows.append(corrupt(row, rng))
+            skipped_lines.append(line_no)
+        else:
+            csv_rows.append(row)
+            totals[h.custodian] += h.value
+    truth = {
+        "seed": seed,
+        "totals": {c: round(t, 2) for c, t in totals.items()},
+        "skipped_lines": skipped_lines,
+    }
+    return csv_rows, truth
+
+
+def write_dataset(csv_rows: list[dict[str, str]], truth: dict, out_dir: Path) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    with open(out_dir / "holdings.csv", "w") as f:
+        writer = csv.DictWriter(f, fieldnames=FIELDS)
+        writer.writeheader()
+        writer.writerows(csv_rows)
+
+    with open(out_dir / "truth.json", "w", newline="") as f:
+        json.dump(truth, f, indent=2)
