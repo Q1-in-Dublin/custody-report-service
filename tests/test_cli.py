@@ -47,3 +47,20 @@ def test_report_rejects_unknown_format(tmp_path):
 
     assert result.exit_code != 0
     assert not out.exists()
+
+def test_generate_writes_all_files(tmp_path):
+    out_dir = tmp_path / "out"
+    result = runner.invoke(
+        app, ["generate", "--rows", "20", "--seed", "1", "--out-dir", str(out_dir)]
+
+    )
+
+    assert result.exit_code == 0
+    for name in ["holdings.csv", "truth.json", "report.xlsx", "report.pdf"]:
+        assert (out_dir / name).exists()
+
+def test_generate_rejects_error_rate_above_one(tmp_path):
+    result = runner.invoke(
+        app, ["generate", "--errors", "1.5", "--out-dir", str(tmp_path)]
+    )
+    assert result.exit_code != 0
