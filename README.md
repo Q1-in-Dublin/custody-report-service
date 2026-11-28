@@ -1,5 +1,57 @@
 # doc-pipeline-api
 
-- 금융 문서(CSV, 엑셀, PDF)를 받아 비동기로 데이터를 추출하는 백엔드 서비스
-- 검증에 실패한 항목은 사람 검토로 넘기고, 완료되면 웹훅으로 알림
-- FastAPI, PostgreSQL, Redis, LLM 추출과 정확도 평가, AWS 배포까지 단계적으로 구축
+A backend service that ingests custodian holdings reports (CSV, Excel, PDF), extracts and validates the data, and reports what could not be processed.
+
+> Status: **Module 1 of 6 complete** — synthetic data generator, validation and report writers. The API, database and LLM extraction are next (see [Roadmap](#roadmap)).
+
+## Why
+
+Investment operations teams receive holdings reports from several custodians, each in its own layout and file type. Turning them into one consistent dataset is often manual, and a single malformed row (a missing price, a broken ISIN, a thousands separator) can either crash a script or silently corrupt a total.
+
+This project generalises that problem: every row is validated, bad rows are skipped and logged with the reason, and every run can be checked against a known ground truth.
+
+## What works now
+
+- **Validation** — ISIN format and check digit (Luhn), numeric fields, `nan`/`inf`, missing columns. Invalid rows raise a single error type and are skipped with a warning.
+- **Synthetic data generator** — deterministic (same seed → same files), with a configurable share of rows corrupted in five different ways.
+- **Ground truth** — `truth.json` with per-custodian totals and the exact line numbers that must be skipped.
+- **Report writers** — Excel (one sheet per custodian plus a summary) and PDF (one section per custodian with totals).
+- **CLI** — `generate` and `report` commands.
+
+An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pipeline on it, and checks that the totals and skipped lines match `truth.json` exactly.
+
+## Quick start
+
+Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+
+```bash
+git clone https://github.com/Q1-in-Dublin/doc-pipeline-api.git
+cd doc-pipeline-api
+uv sync
+cp .env.example .env
+
+# Generate a synthetic dataset: CSV with injected errors, ground truth, Excel and PDF
+uv run doc-pipeline generate --rows 50 --seed 42 --errors 0.1 --out-dir out
+
+# Build a report from any holdings CSV
+uv run doc-pipeline report out/holdings.csv --format pdf --out out/from-csv.pdf
+```
+
+## Development
+
+```bash
+uv run pytest          # 56 tests
+uv run ruff check .
+uv run ruff format --check .
+```
+
+## Roadmap
+
+| Module | Adds                                                                                     |
+| ------ | ---------------------------------------------------------------------------------------- |
+| 1 ✅   | Synthetic report generator, validation, Excel/PDF writers, CLI                           |
+| 2      | Load reports into PostgreSQL without duplicates                                          |
+| 3      | FastAPI upload API, object storage, CI                                                   |
+| 4      | Async processing, idempotency, webhooks, API keys, caching                               |
+| 5      | LLM extraction from PDFs, validation rules, accuracy evaluation against the ground truth |
+| 6      | AWS deployment with Terraform, logging and metrics                                       |

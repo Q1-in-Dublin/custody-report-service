@@ -20,3 +20,7 @@ wheels/
 .serena/
 day_q/
 TIL.md
+
+# Generated reports
+*.pdf
+*.xlsx
