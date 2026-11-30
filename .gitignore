@@ -24,3 +24,6 @@ TIL.md
 # Generated reports
 *.pdf
 *.xlsx
+
+# Generated datasets
+out/
