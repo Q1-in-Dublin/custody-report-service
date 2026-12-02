@@ -22,7 +22,7 @@ An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pip
 
 ## Quick start
 
-Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/).
+Requires Python 3.12+, [uv](https://docs.astral.sh/uv/) and Docker (for the database).
 
 ```bash
 git clone https://github.com/Q1-in-Dublin/doc-pipeline-api.git
@@ -35,6 +35,30 @@ uv run doc-pipeline generate --rows 50 --seed 42 --errors 0.1 --out-dir out
 
 # Build a report from any holdings CSV
 uv run doc-pipeline report out/holdings.csv --format pdf --out out/from-csv.pdf
+```
+
+### Database
+
+PostgreSQL 17 runs in Docker. Set `POSTGRES_PASSWORD` in `.env`, then:
+
+```bash
+docker compose up -d
+docker compose exec db psql -U postgres -d docpipeline
+```
+
+On first start (empty volume) the container runs, in order:
+
+| Script                  | Creates                                                       |
+| ----------------------- | ------------------------------------------------------------- |
+| `sql/schema.sql`        | `holdings` and `fx_rates` tables                              |
+| `sql/constraints.sql`   | NOT NULL, CHECK and FK constraints, `custodians` table        |
+| `sql/seed.sql`          | FX rates (USD, EUR, GBP)                                      |
+
+These scripts run only when the volume is empty. After changing any of them, rebuild the database:
+
+```bash
+docker compose down -v   # deletes the database volume
+docker compose up -d
 ```
 
 ## Development
