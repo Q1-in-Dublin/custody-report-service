@@ -73,9 +73,9 @@ def test_negative_quantity_is_accepted():
     assert h.quantity == -50
 
 
-@pytest.mark.xfail(
-    reason="TODO: missing column raises KeyError, should be InvalidHoldingError"
-)
+# @pytest.mark.xfail(
+#     reason="TODO: missing column raises KeyError, should be InvalidHoldingError"
+# )
 def test_missing_column_raises_invalid_holding():
     row = make_row()
     del row["price"]
@@ -83,7 +83,7 @@ def test_missing_column_raises_invalid_holding():
         Holding.from_row(row)
 
 
-@pytest.mark.xfail(reason="TODO: from_row should validate ISIN with is_valid_isin")
+# @pytest.mark.xfail(reason="TODO: from_row should validate ISIN with is_valid_isin")
 def test_invalid_isin_raises():
     with pytest.raises(InvalidHoldingError):
         Holding.from_row(make_row(isin="NOT_AN_ISIN"))
