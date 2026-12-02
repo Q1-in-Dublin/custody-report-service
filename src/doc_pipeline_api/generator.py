@@ -3,6 +3,7 @@ import json
 import random
 import string
 from collections import defaultdict
+from decimal import Decimal
 from pathlib import Path
 
 from doc_pipeline_api.models import Holding
@@ -32,8 +33,8 @@ def generate_holdings(rows: int, seed: int) -> list[Holding]:
             Holding(
                 custodian=rng.choice(CUSTODIANS),
                 isin=random_isin(rng),
-                quantity=float(rng.randint(1, 1000)),
-                price=round(rng.uniform(1, 500), 2),
+                quantity=Decimal(rng.randint(1, 1000)),
+                price=Decimal(str(round(rng.uniform(1, 500), 2))),
                 currency=rng.choice(CURRENCIES),
             )
         )
@@ -70,7 +71,7 @@ def corrupt(row: dict[str, str], rng: random.Random) -> dict[str, str]:
 
 
 def build_dataset(
-    rows: int, seed: int, error_rate: float
+    rows: int, seed: int, error_rate: Decimal
 ) -> tuple[list[dict[str, str]], dict]:
     rng = random.Random(seed)
     holdings = generate_holdings(rows, seed)
@@ -78,7 +79,7 @@ def build_dataset(
     csv_rows = []
     skipped_lines = []
 
-    totals: defaultdict[str, float] = defaultdict(float)
+    totals: defaultdict[str, Decimal] = defaultdict(Decimal)
 
     for line_no, h in enumerate(holdings, start=2):
         row = to_row(h)
@@ -91,7 +92,7 @@ def build_dataset(
             totals[h.custodian] += h.value
     truth = {
         "seed": seed,
-        "totals": {c: round(t, 2) for c, t in totals.items()},
+        "totals": {c: str(round(t, 2)) for c, t in totals.items()},
         "skipped_lines": skipped_lines,
     }
     return csv_rows, truth

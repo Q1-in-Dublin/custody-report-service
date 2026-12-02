@@ -1,5 +1,5 @@
-import math
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 
 from doc_pipeline_api.errors import InvalidHoldingError
 from doc_pipeline_api.validation import is_valid_isin
@@ -9,12 +9,12 @@ from doc_pipeline_api.validation import is_valid_isin
 class Holding:
     custodian: str
     isin: str
-    quantity: float
-    price: float
+    quantity: Decimal
+    price: Decimal
     currency: str
 
     @property
-    def value(self) -> float:
+    def value(self) -> Decimal:
         return self.quantity * self.price
 
     @classmethod
@@ -26,16 +26,16 @@ class Holding:
         if not is_valid_isin(isin):
             raise InvalidHoldingError(f"Invalid isin ={row['isin']!r}")
         try:
-            quantity = float(row["quantity"])
-            price = float(row["price"])
+            quantity = Decimal(row["quantity"])
+            price = Decimal(row["price"])
 
-        except (ValueError, KeyError) as e:
+        except (ValueError, KeyError, InvalidOperation) as e:
             raise InvalidHoldingError(
                 f"invalid number: quantity={row.get('quantity')!r}, "
                 f"price={row.get('price')!r}"
             ) from e
 
-        if not math.isfinite(quantity) or not math.isfinite(price):
+        if not quantity.is_finite() or not price.is_finite():
             raise InvalidHoldingError(
                 f"non-finite number: quantity={row['quantity']!r}, "
                 f"price={row['price']!r}"

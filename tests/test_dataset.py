@@ -1,6 +1,5 @@
 import json
-
-import pytest
+from decimal import Decimal
 
 from doc_pipeline_api.generator import build_dataset, write_dataset
 from doc_pipeline_api.totals import custodian_total
@@ -13,9 +12,9 @@ def test_pipeline_matches_truth(tmp_path):
     totals, skipped = custodian_total(tmp_path / "holdings.csv")
     saved = json.loads((tmp_path / "truth.json").read_text())
 
-    assert totals == pytest.approx(saved["totals"])
+    expected = {c: Decimal(t) for c, t in saved["totals"].items()}
+    assert totals == expected
     assert [line for line, _ in skipped] == saved["skipped_lines"]
-
 
 def test_no_errors_means_nothing_skipped():
     _, truth = build_dataset(rows=50, seed=1, error_rate=0)

@@ -1,6 +1,7 @@
 import csv
 import logging
 from collections import defaultdict
+from decimal import Decimal
 from pathlib import Path
 
 from doc_pipeline_api.config import get_settings
@@ -10,8 +11,8 @@ from doc_pipeline_api.models import Holding
 logger = logging.getLogger(__name__)
 
 
-def custodian_total(path: Path) -> tuple[dict[str, float], list[tuple[int, str]]]:
-    totals: defaultdict[str, float] = defaultdict(float)
+def custodian_total(path: Path) -> tuple[dict[str, Decimal], list[tuple[int, str]]]:
+    totals: defaultdict[str, Decimal] = defaultdict(Decimal)
     skipped: list[tuple[int, str]] = []
     with open(path, newline="") as f:
         reader = csv.DictReader(f)
