@@ -1,7 +1,9 @@
 import dataclasses
+from decimal import InvalidOperation
 
 import pytest
 
+from decimal import Decimal
 from doc_pipeline_api.errors import InvalidHoldingError
 from doc_pipeline_api.models import Holding
 
@@ -22,7 +24,7 @@ def make_row(**overrides: str) -> dict[str, str]:
 
 def test_value_is_quantity_times_price():
     h = Holding.from_row(make_row())
-    assert h.value == pytest.approx(18950.0)
+    assert h.value == Decimal(18950.0)
 
 
 def test_holding_is_frozen():
@@ -44,7 +46,7 @@ def test_empty_price_raises():
 def test_error_keeps_original_cause():
     with pytest.raises(InvalidHoldingError) as exc_info:
         Holding.from_row(make_row(quantity="abc"))
-    assert isinstance(exc_info.value.__cause__, ValueError)
+    assert isinstance(exc_info.value.__cause__, InvalidOperation)
 
 
 def test_error_message_includes_bad_value():
