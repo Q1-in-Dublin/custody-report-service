@@ -3,7 +3,7 @@ import logging
 from collections import defaultdict
 from pathlib import Path
 
-from doc_pipeline_api.config import settings
+from doc_pipeline_api.config import get_settings
 from doc_pipeline_api.errors import InvalidHoldingError
 from doc_pipeline_api.models import Holding
 
@@ -33,6 +33,7 @@ def custodian_total(path: Path) -> tuple[dict[str, float], list[tuple[int, str]]
 
 
 if __name__ == "__main__":
+    settings = get_settings()
     logging.basicConfig(
         level=settings.log_level,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
