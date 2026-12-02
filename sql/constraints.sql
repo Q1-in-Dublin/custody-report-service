@@ -48,4 +48,23 @@ CREATE TABLE custodians (
 INSERT INTO custodians (name)
 SELECT DISTINCT custodian FROM holdings;
 
--- Expand: add the id column, backfill, then
+-- Expand: add the id column, backfill, then constrain.
+ALTER TABLE holdings ADD COLUMN custodian_id INTEGER;
+
+UPDATE holdings AS h
+SET custodian_id = c.id
+FROM custodians AS c
+WHERE h.custodian = c.name;
+
+-- Verify before constraining: must be 0
+SELECT COUNT(*) FROM holdings WHERE custodian_id IS NULL;
+
+ALTER TABLE holdings
+    ALTER COLUMN custodian_id SET NOT NULL,
+    ADD CONSTRAINT holdings_custodian_fk
+        FOREIGN KEY (custodian_id) REFERENCES custodians (id);
+
+-- TODO (contract step): move queries.sql, window.sql, reconcile.sql to
+-- JOIN custodians, then: ALTER TABLE holdings DROP COLUMN custodian;
+-- TODO (w6-3): holdings has no PRIMARY KEY. (custodian_id, isin) has no
+-- duplicates today, but real feeds repeat per as_of_date and account.
