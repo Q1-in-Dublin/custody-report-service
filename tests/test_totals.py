@@ -2,7 +2,7 @@ import pytest
 
 from doc_pipeline_api.totals import custodian_total
 
-HEADER = "custodian,isin,quantity,price,currency\n"
+HEADER = "custodian,isin,valuation_date,quantity,price,currency\n"
 
 
 @pytest.fixture
@@ -17,9 +17,9 @@ def make_csv(tmp_path):
 
 def test_totals_by_custodian(make_csv):
     path = make_csv(
-        "Pershing,US0378331005,100,10.0,USD",
-        "Pershing,US5949181045,2,50.0,USD",
-        "Citi,IE00B4L5Y983,3,20.0,EUR",
+        "Pershing,US0378331005,2026-11-30,100,10.0,USD",
+        "Pershing,US5949181045,2026-11-30,2,50.0,USD",
+        "Citi,IE00B4L5Y983,2026-11-30,3,20.0,EUR",
     )
     totals, skipped = custodian_total(path)
     assert totals == {"Pershing": 1100.0, "Citi": 60.0}
@@ -28,8 +28,8 @@ def test_totals_by_custodian(make_csv):
 
 def test_invalid_row_is_skipped(make_csv):
     path = make_csv(
-        "Pershing,US0378331005,100,10.0,USD",
-        "Citi,IE00B4L5Y983,abc,20.0,EUR",
+        "Pershing,US0378331005,2026-11-30,100,10.0,USD",
+        "Citi,IE00B4L5Y983,2026-11-30,abc,20.0,EUR",
     )
     totals, skipped = custodian_total(path)
     assert totals == {"Pershing": 1000.0}

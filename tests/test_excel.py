@@ -1,15 +1,19 @@
+from datetime import date
+
 import pytest
 from openpyxl import load_workbook
 
 from doc_pipeline_api.excel import HEADER, write_holdings_excel
 from doc_pipeline_api.models import Holding
 
+VALUATION_DATE = date(2026, 11, 30)
+
 
 def make_holdings() -> list[Holding]:
     return [
-        Holding("Pershing", "US0378331005", 100.0, 189.5, "USD"),
-        Holding("Pershing", "US5949181045", 40.0, 415.2, "USD"),
-        Holding("Citi", "IE00B4L5Y983", 10.0, 100.0, "EUR"),
+        Holding("Pershing", "US0378331005", VALUATION_DATE, 100.0, 189.5, "USD"),
+        Holding("Pershing", "US5949181045", VALUATION_DATE, 40.0, 415.2, "USD"),
+        Holding("Citi", "IE00B4L5Y983", VALUATION_DATE, 10.0, 100.0, "EUR"),
     ]
 
 

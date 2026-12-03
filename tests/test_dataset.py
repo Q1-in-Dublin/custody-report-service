@@ -16,6 +16,7 @@ def test_pipeline_matches_truth(tmp_path):
     assert totals == expected
     assert [line for line, _ in skipped] == saved["skipped_lines"]
 
+
 def test_no_errors_means_nothing_skipped():
     _, truth = build_dataset(rows=50, seed=1, error_rate=0)
     assert truth["skipped_lines"] == []

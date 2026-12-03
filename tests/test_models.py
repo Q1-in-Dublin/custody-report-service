@@ -1,9 +1,9 @@
 import dataclasses
-from decimal import InvalidOperation
+from datetime import date
+from decimal import Decimal, InvalidOperation
 
 import pytest
 
-from decimal import Decimal
 from doc_pipeline_api.errors import InvalidHoldingError
 from doc_pipeline_api.models import Holding
 
@@ -12,6 +12,7 @@ def make_row(**overrides: str) -> dict[str, str]:
     row = {
         "custodian": "Pershing",
         "isin": "US0378331005",
+        "valuation_date": "2026-11-30",
         "quantity": "100",
         "price": "189.50",
         "currency": "USD",
@@ -24,7 +25,7 @@ def make_row(**overrides: str) -> dict[str, str]:
 
 def test_value_is_quantity_times_price():
     h = Holding.from_row(make_row())
-    assert h.value == Decimal(18950.0)
+    assert h.value == Decimal("18950.00")
 
 
 def test_holding_is_frozen():
@@ -75,9 +76,6 @@ def test_negative_quantity_is_accepted():
     assert h.quantity == -50
 
 
-# @pytest.mark.xfail(
-#     reason="TODO: missing column raises KeyError, should be InvalidHoldingError"
-# )
 def test_missing_column_raises_invalid_holding():
     row = make_row()
     del row["price"]
@@ -94,8 +92,15 @@ def test_invalid_isin_raises():
 def test_from_row_parses_valid_row():
     h = Holding.from_row(make_row())
     assert h.custodian == "Pershing"
-    assert h.quantity == 100.0
-    assert h.price == 189.5
+    assert h.valuation_date == date(2026, 11, 30)
+    assert h.quantity == Decimal("100")
+    assert h.price == Decimal("189.50")
+
+
+@pytest.mark.parametrize("bad", ["30/11/2026", "", "2026-13-01"])
+def test_invalid_valuation_date_raises(bad):
+    with pytest.raises(InvalidHoldingError, match="valuation_date"):
+        Holding.from_row(make_row(valuation_date=bad))
 
 
 def test_invalid_price_raises():

@@ -1,14 +1,40 @@
+from datetime import date
+from decimal import Decimal
+
 from pypdf import PdfReader
 
 from doc_pipeline_api.models import Holding
 from doc_pipeline_api.pdf import write_holdings_pdf
 
+VALUATION_DATE = date(2026, 11, 30)
+
 
 def make_holdings() -> list[Holding]:
     return [
-        Holding("Pershing", "US0378331005", 100.0, 189.5, "USD"),
-        Holding("Pershing", "US5949181045", 40.0, 415.2, "USD"),
-        Holding("Citi", "IE00B4L5Y983", 10.0, 100.0, "EUR"),
+        Holding(
+            custodian="Pershing",
+            isin="US0378331005",
+            valuation_date=VALUATION_DATE,
+            quantity=Decimal("100"),
+            price=Decimal("189.5"),
+            currency="USD",
+        ),
+        Holding(
+            custodian="Pershing",
+            isin="US5949181045",
+            valuation_date=VALUATION_DATE,
+            quantity=Decimal("40"),
+            price=Decimal("415.2"),
+            currency="USD",
+        ),
+        Holding(
+            custodian="Citi",
+            isin="IE00B4L5Y983",
+            valuation_date=VALUATION_DATE,
+            quantity=Decimal("10"),
+            price=Decimal("100"),
+            currency="EUR",
+        ),
     ]
 
 
