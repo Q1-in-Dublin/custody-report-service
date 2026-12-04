@@ -52,7 +52,8 @@ On first start (empty volume) the container runs, in order:
 | ----------------------- | ------------------------------------------------------------- |
 | `sql/schema.sql`        | `holdings` and `fx_rates` tables                              |
 | `sql/constraints.sql`   | NOT NULL, CHECK and FK constraints, `custodians` table        |
-| `sql/seed.sql`          | FX rates (USD, EUR, GBP)                                      |
+| `sql/valuation_date.sql`| `valuation_date` column and primary key `(custodian_id, isin, valuation_date)` |
+| `sql/seed.sql`          | FX rates (USD, EUR, GBP) and custodians (Pershing, Citi, BNY) |
 
 These scripts run only when the volume is empty. After changing any of them, rebuild the database:
 
