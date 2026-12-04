@@ -1,18 +1,11 @@
-from doc_pipeline_api.generator import generate_holdings
+from doc_pipeline_api.generator import generate_holdings, to_row
 from doc_pipeline_api.models import Holding
 from doc_pipeline_api.validation import is_valid_isin
 
 
 def test_holdings_round_trip_through_from_row():
     for h in generate_holdings(rows=50, seed=1):
-        row = {
-            "custodian": h.custodian,
-            "isin": h.isin,
-            "quantity": str(h.quantity),
-            "price": str(h.price),
-            "currency": str(h.currency),
-        }
-        assert Holding.from_row(row) == h
+        assert Holding.from_row(to_row(h)) == h
 
 
 def test_generates_requested_number_of_rows():

@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from doc_pipeline_api.errors import InvalidHoldingError
@@ -9,6 +10,7 @@ from doc_pipeline_api.validation import is_valid_isin
 class Holding:
     custodian: str
     isin: str
+    valuation_date: date
     quantity: Decimal
     price: Decimal
     currency: str
@@ -28,11 +30,17 @@ class Holding:
         try:
             quantity = Decimal(row["quantity"])
             price = Decimal(row["price"])
-
         except (ValueError, KeyError, InvalidOperation) as e:
             raise InvalidHoldingError(
                 f"invalid number: quantity={row.get('quantity')!r}, "
                 f"price={row.get('price')!r}"
+            ) from e
+
+        try:
+            valuation_date = date.fromisoformat(row["valuation_date"])
+        except (ValueError, KeyError) as e:
+            raise InvalidHoldingError(
+                f"invalid valuation_date: {row.get('valuation_date')!r}"
             ) from e
 
         if not quantity.is_finite() or not price.is_finite():
@@ -44,6 +52,7 @@ class Holding:
         return cls(
             custodian=row["custodian"],
             isin=row["isin"],
+            valuation_date=valuation_date,
             quantity=quantity,
             price=price,
             currency=row["currency"],

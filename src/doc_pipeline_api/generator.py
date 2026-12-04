@@ -3,6 +3,7 @@ import json
 import random
 import string
 from collections import defaultdict
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from doc_pipeline_api.validation import make_isin
 CUSTODIANS = ["Pershing", "Citi", "BNY"]
 COUNTRIES = ["US", "IE", "GB", "DE"]
 CURRENCIES = ["USD", "EUR", "GBP"]
-FIELDS = ["custodian", "isin", "quantity", "price", "currency"]
+FIELDS = ["custodian", "isin", "valuation_date", "quantity", "price", "currency"]
 
 
 def random_isin(rng: random.Random) -> str:
@@ -22,7 +23,9 @@ def random_isin(rng: random.Random) -> str:
     return make_isin(country + body)
 
 
-def generate_holdings(rows: int, seed: int) -> list[Holding]:
+def generate_holdings(
+    rows: int, seed: int, valuation_date: date = date(2026, 11, 30)
+) -> list[Holding]:
     """Generate deterministic synthetic holdings:
     same seed, same result."""
     rng = random.Random(seed)
@@ -33,6 +36,7 @@ def generate_holdings(rows: int, seed: int) -> list[Holding]:
             Holding(
                 custodian=rng.choice(CUSTODIANS),
                 isin=random_isin(rng),
+                valuation_date=valuation_date,
                 quantity=Decimal(rng.randint(1, 1000)),
                 price=Decimal(str(round(rng.uniform(1, 500), 2))),
                 currency=rng.choice(CURRENCIES),
@@ -45,6 +49,7 @@ def to_row(h: Holding) -> dict[str, str]:
     return {
         "custodian": h.custodian,
         "isin": h.isin,
+        "valuation_date": h.valuation_date.isoformat(),
         "quantity": str(h.quantity),
         "price": str(h.price),
         "currency": h.currency,
@@ -71,7 +76,7 @@ def corrupt(row: dict[str, str], rng: random.Random) -> dict[str, str]:
 
 
 def build_dataset(
-    rows: int, seed: int, error_rate: Decimal
+    rows: int, seed: int, error_rate: float
 ) -> tuple[list[dict[str, str]], dict]:
     rng = random.Random(seed)
     holdings = generate_holdings(rows, seed)
@@ -101,10 +106,10 @@ def build_dataset(
 def write_dataset(csv_rows: list[dict[str, str]], truth: dict, out_dir: Path) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    with open(out_dir / "holdings.csv", "w") as f:
+    with open(out_dir / "holdings.csv", "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=FIELDS)
         writer.writeheader()
         writer.writerows(csv_rows)
 
-    with open(out_dir / "truth.json", "w", newline="") as f:
+    with open(out_dir / "truth.json", "w") as f:
         json.dump(truth, f, indent=2)

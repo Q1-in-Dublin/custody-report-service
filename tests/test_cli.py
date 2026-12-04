@@ -5,9 +5,9 @@ from doc_pipeline_api.cli import app
 runner = CliRunner()
 
 CSV = (
-    "custodian,isin,quantity,price,currency\n"
-    "Pershing,US0378331005,100,189.50,USD\n"
-    "Citi,IE00B4L5Y983,10,100.00,EUR\n"
+    "custodian,isin,valuation_date,quantity,price,currency\n"
+    "Pershing,US0378331005,2026-11-30,100,189.50,USD\n"
+    "Citi,IE00B4L5Y983,2026-11-30,10,100.00,EUR\n"
 )
 
 

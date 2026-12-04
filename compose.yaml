@@ -10,7 +10,8 @@ services:
             - docpg-data:/var/lib/postgresql/data
             - ./sql/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
             - ./sql/constraints.sql:/docker-entrypoint-initdb.d/02_constraints.sql:ro
-            - ./sql/seed.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
+            - ./sql/valuation_date.sql:/docker-entrypoint-initdb.d/03_valuation_date.sql:ro
+            - ./sql/seed.sql:/docker-entrypoint-initdb.d/04_seed.sql:ro
 
 volumes:
     docpg-data:
