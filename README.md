@@ -2,7 +2,7 @@
 
 A backend service that ingests custodian holdings reports (CSV, Excel, PDF), extracts and validates the data, and reports what could not be processed.
 
-> Status: **Module 1 of 6 complete** — synthetic data generator, validation and report writers. The API, database and LLM extraction are next (see [Roadmap](#roadmap)).
+> Status: **Module 2 of 6 complete** — validation, report writers and an idempotent PostgreSQL load. The upload API and LLM extraction are next (see [Roadmap](#roadmap)).
 
 ## Why
 
@@ -12,11 +12,14 @@ This project generalises that problem: every row is validated, bad rows are skip
 
 ## What works now
 
-- **Validation** — ISIN format and check digit (Luhn), numeric fields, `nan`/`inf`, missing columns. Invalid rows raise a single error type and are skipped with a warning.
+- **Validation** — ISIN format and check digit (Luhn), ISO valuation dates, numeric fields, `nan`/`inf`, non-positive prices, missing columns and short CSV rows. Invalid rows raise a single error type and are skipped with a warning.
+- **Exact money arithmetic** — quantities, prices and totals use `Decimal`, end to end from CSV to PostgreSQL `NUMERIC`.
 - **Synthetic data generator** — deterministic (same seed → same files), with a configurable share of rows corrupted in five different ways.
 - **Ground truth** — `truth.json` with per-custodian totals and the exact line numbers that must be skipped.
 - **Report writers** — Excel (one sheet per custodian plus a summary) and PDF (one section per custodian with totals).
 - **CLI** — `generate` and `report` commands.
+- **PostgreSQL load** — holdings are upserted in one transaction on `(custodian_id, isin, valuation_date)`. Loading the same file again changes nothing; a corrected file for the same date replaces the old values.
+- **Database rules** — NOT NULL, CHECK and foreign-key constraints mirror the Python validation, custodians are normalised into their own table, and every schema change is a separate migration file.
 
 An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pipeline on it, and checks that the totals and skipped lines match `truth.json` exactly.
 
@@ -46,6 +49,12 @@ docker compose up -d
 docker compose exec db psql -U postgres -d docpipeline
 ```
 
+Set `DOC_DATABASE_URL` in `.env` as well, then load a seeded synthetic dataset (safe to run repeatedly):
+
+```bash
+uv run python -m doc_pipeline_api.db
+```
+
 On first start (empty volume) the container runs, in order:
 
 | Script                  | Creates                                                       |
@@ -66,7 +75,7 @@ docker compose up -d
 ## Development
 
 ```bash
-uv run pytest          # 56 tests
+uv run pytest          # 66 tests
 uv run ruff check .
 uv run ruff format --check .
 ```
@@ -76,8 +85,8 @@ uv run ruff format --check .
 | Module | Adds                                                                                     |
 | ------ | ---------------------------------------------------------------------------------------- |
 | 1 ✅   | Synthetic report generator, validation, Excel/PDF writers, CLI                           |
-| 2      | Load reports into PostgreSQL without duplicates                                          |
-| 3      | FastAPI upload API, object storage, CI                                                   |
+| 2 ✅   | Load reports into PostgreSQL without duplicates                                          |
+| 3      | FastAPI upload API, SQLAlchemy and Alembic migrations, object storage, CI                |
 | 4      | Async processing, idempotency, webhooks, API keys, caching                               |
 | 5      | LLM extraction from PDFs, validation rules, accuracy evaluation against the ground truth |
 | 6      | AWS deployment with Terraform, logging and metrics                                       |
