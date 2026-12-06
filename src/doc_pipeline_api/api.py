@@ -2,8 +2,9 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import Depends, FastAPI
+from sqlalchemy.orm import Session
 
-from doc_pipeline_api.config import Settings, get_settings
+from doc_pipeline_api.database import get_session
 from doc_pipeline_api.db import list_holdings
 from doc_pipeline_api.schemas import HoldingOut
 
@@ -17,8 +18,8 @@ def health() -> dict[str, str]:
 
 @app.get("/holdings")
 def get_holdings(
-    settings: Annotated[Settings, Depends(get_settings)],
+    session: Annotated[Session, Depends(get_session)],
     custodian_id: int | None = None,
     valuation_date: date | None = None,
 ) -> list[HoldingOut]:
-    return list_holdings(settings.database_url, custodian_id, valuation_date)
+    return list_holdings(session, custodian_id, valuation_date)

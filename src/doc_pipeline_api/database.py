@@ -1,0 +1,20 @@
+from collections.abc import Iterator
+from functools import lru_cache
+
+from sqlalchemy import Engine, create_engine
+from sqlalchemy.orm import Session
+
+from doc_pipeline_api.config import get_settings
+
+
+@lru_cache
+def get_engine() -> Engine:
+    url = get_settings().database_url.replace(
+        "postgresql://", "postgresql+psycopg://", 1
+    )
+    return create_engine(url)
+
+
+def get_session() -> Iterator[Session]:
+    with Session(get_engine()) as session:
+        yield session
