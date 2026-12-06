@@ -12,3 +12,10 @@ class HoldingOut(BaseModel):
     quantity: Decimal
     price: Decimal
     currency: str
+
+
+class HoldingsPage(BaseModel):
+    items: list[HoldingOut]
+    total: int
+    limit: int
+    offset: int
