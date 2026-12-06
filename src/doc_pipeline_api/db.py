@@ -1,7 +1,9 @@
 import logging
+from datetime import date
 from decimal import Decimal
 
 import psycopg
+from psycopg.rows import dict_row
 
 from doc_pipeline_api.models import Holding
 
@@ -17,6 +19,27 @@ UPSERT_HOLDING = """
         price    = EXCLUDED.price,
         currency = EXCLUDED.currency
 """
+LIST_HOLDINGS = """
+    SELECT c.name AS custodian, h.custodian_id, h.isin, h.valuation_date,
+        h.quantity, h.price, h.currency
+    FROM holdings as h
+    JOIN custodians c ON c.id = h.custodian_id
+    WHERE (%(custodian_id)s::int IS NULL OR h.custodian_id = %(custodian_id)s)
+      AND (%(valuation_date)s::date IS NULL OR h.valuation_date = %(valuation_date)s)
+    ORDER BY c.name, h.isin
+"""
+
+
+def list_holdings(
+    url: str, custodian_id: int | None = None, valuation_date: date | None = None
+) -> list[dict]:
+    with psycopg.connect(url, row_factory=dict_row) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                LIST_HOLDINGS,
+                {"custodian_id": custodian_id, "valuation_date": valuation_date},
+            )
+            return cur.fetchall()
 
 
 def load_holdings(url: str, holdings: list[Holding]) -> int:
