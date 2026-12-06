@@ -12,6 +12,7 @@ services:
             - ./sql/constraints.sql:/docker-entrypoint-initdb.d/02_constraints.sql:ro
             - ./sql/valuation_date.sql:/docker-entrypoint-initdb.d/03_valuation_date.sql:ro
             - ./sql/seed.sql:/docker-entrypoint-initdb.d/04_seed.sql:ro
+            - ./sql/drop_custodian_name.sql:/docker-entrypoint-initdb.d/05_drop_custodian_name.sql:ro
 
 volumes:
     docpg-data:

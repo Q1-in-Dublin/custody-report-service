@@ -41,9 +41,10 @@ FROM jsonb_array_elements_text(:'truth'::jsonb -> 'skipped_lines') AS s;
 -- 3a. Full comparison: expected (truth) vs actual (holdings) per custodian
 -- FULL OUTER JOIN keeps custodians that exist on only one side; an INNER JOIN would hide them
 WITH actual AS (
-    SELECT custodian, ROUND(SUM(quantity * price), 2) AS total
-    FROM holdings
-    GROUP BY custodian
+    SELECT c.name AS custodian, ROUND(SUM(h.quantity * h.price), 2) AS total
+    FROM holdings h
+    JOIN custodians c ON c.id = h.custodian_id
+    GROUP BY c.name
 ),
 expected AS (
     SELECT custodian, total
@@ -62,9 +63,10 @@ ORDER BY custodian;
 -- 3b. Mismatches only: zero rows means the pipeline matches the ground truth
 -- IS DISTINCT FROM treats "one side is NULL" as different; "<> 0" on a NULL diff would miss it
 WITH actual AS (
-    SELECT custodian, ROUND(SUM(quantity * price), 2) AS total
-    FROM holdings
-    GROUP BY custodian
+    SELECT c.name AS custodian, ROUND(SUM(h.quantity * h.price), 2) AS total
+    FROM holdings h
+    JOIN custodians c ON c.id = h.custodian_id
+    GROUP BY c.name
 ),
 expected AS (
     SELECT custodian, total

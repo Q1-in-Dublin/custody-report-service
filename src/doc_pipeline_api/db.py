@@ -7,14 +7,10 @@ from doc_pipeline_api.models import Holding
 
 logger = logging.getLogger(__name__)
 
-INSERT_HOLDING = """
-    INSERT INTO holdings (custodian, custodian_id, isin, quantity, price, currency)
-    VALUES (%s, %s, %s, %s, %s, %s)
-"""
 UPSERT_HOLDING = """
     INSERT INTO holdings
-        (custodian, custodian_id, isin, valuation_date, quantity, price, currency)
-    VALUES (%s, %s, %s, %s, %s, %s, %s)
+        (custodian_id, isin, valuation_date, quantity, price, currency)
+    VALUES (%s, %s, %s, %s, %s, %s)
     ON CONFLICT (custodian_id, isin, valuation_date)
     DO UPDATE SET
         quantity = EXCLUDED.quantity,
@@ -24,8 +20,8 @@ UPSERT_HOLDING = """
 
 
 def load_holdings(url: str, holdings: list[Holding]) -> int:
-    """Insert holdings in one transaction. Unknown custodians are skipped.
-    Returns the number of rows inserted."""
+    """Upsert holdings in one transaction. Unknown custodians are skipped.
+    Returns the number of rows inserted or updated."""
     with psycopg.connect(url) as conn:
         with conn.cursor() as cur:
             cur.execute("SELECT name, id FROM custodians")
@@ -41,7 +37,6 @@ def load_holdings(url: str, holdings: list[Holding]) -> int:
                     continue
                 rows.append(
                     (
-                        h.custodian,
                         custodian_id,
                         h.isin,
                         h.valuation_date,
@@ -73,4 +68,4 @@ if __name__ == "__main__":
     holdings = generate_holdings(rows=50, seed=42)
     upserted = load_holdings(url, holdings)
 
-    print(f"Inserted {upserted} of {len(holdings)}")
+    print(f"Upserted {upserted} of {len(holdings)}")
