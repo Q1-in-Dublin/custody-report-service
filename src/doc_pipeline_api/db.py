@@ -21,27 +21,41 @@ UPSERT_HOLDING = """
         currency = EXCLUDED.currency
 """
 
-LIST_HOLDINGS = """
+WHERE_HOLDINGS = """
+    WHERE (CAST(:custodian_id AS int) IS NULL OR h.custodian_id = :custodian_id)
+      AND (CAST(:valuation_date AS date) IS NULL OR h.valuation_date = :valuation_date)
+"""
+
+LIST_HOLDINGS = f"""
     SELECT c.name AS custodian, h.custodian_id, h.isin, h.valuation_date,
            h.quantity, h.price, h.currency
     FROM holdings h
     JOIN custodians c ON c.id = h.custodian_id
-    WHERE (CAST(:custodian_id AS int) IS NULL OR h.custodian_id = :custodian_id)
-      AND (CAST(:valuation_date AS date) IS NULL OR h.valuation_date = :valuation_date)
-    ORDER BY c.name, h.isin
+    {WHERE_HOLDINGS}
+    ORDER BY c.name, h.isin, h.valuation_date
+    LIMIT :limit OFFSET :offset
+"""
+
+COUNT_HOLDINGS = f"""
+    SELECT COUNT(*) FROM holdings h
+    {WHERE_HOLDINGS}
 """
 
 
 def list_holdings(
-    Session: Session,
+    session: Session,
     custodian_id: int | None = None,
     valuation_date: date | None = None,
-) -> list[dict]:
-    result = Session.execute(
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[dict], int]:
+    params = {"custodian_id": custodian_id, "valuation_date": valuation_date}
+    total = session.execute(text(COUNT_HOLDINGS), params).scalar_one()
+    result = session.execute(
         text(LIST_HOLDINGS),
-        {"custodian_id": custodian_id, "valuation_date": valuation_date},
+        {**params, "limit": limit, "offset": offset},
     )
-    return [dict(row) for row in result.mappings()]
+    return [dict(row) for row in result.mappings()], total
 
 
 def load_holdings(url: str, holdings: list[Holding]) -> int:
