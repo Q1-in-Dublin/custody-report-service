@@ -4,6 +4,8 @@ ISIN_PATTERN = re.compile(r"[A-Z]{2}[A-Z0-9]{9}[0-9]")
 
 
 def is_valid_isin(isin: str) -> bool:
+    if not isinstance(isin, str):
+        return False
     if not ISIN_PATTERN.fullmatch(isin):
         return False
 
