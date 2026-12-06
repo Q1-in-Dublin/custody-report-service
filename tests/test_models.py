@@ -106,3 +106,17 @@ def test_invalid_valuation_date_raises(bad):
 def test_invalid_price_raises():
     with pytest.raises(InvalidHoldingError):
         Holding.from_row(make_row(price="abc"))
+
+
+@pytest.mark.parametrize("bad", ["0", "-5", "-0.01"])
+def test_non_positive_price_raises(bad):
+    with pytest.raises(InvalidHoldingError, match="non-positive price"):
+        Holding.from_row(make_row(price=bad))
+
+
+@pytest.mark.parametrize("column", ["quantity", "price", "valuation_date", "isin"])
+def test_missing_trailing_value_raises(column):
+    row = make_row()
+    row[column] = None
+    with pytest.raises(InvalidHoldingError):
+        Holding.from_row(row)

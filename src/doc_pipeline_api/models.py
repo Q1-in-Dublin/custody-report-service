@@ -30,7 +30,7 @@ class Holding:
         try:
             quantity = Decimal(row["quantity"])
             price = Decimal(row["price"])
-        except (ValueError, KeyError, InvalidOperation) as e:
+        except (ValueError, KeyError, InvalidOperation, TypeError) as e:
             raise InvalidHoldingError(
                 f"invalid number: quantity={row.get('quantity')!r}, "
                 f"price={row.get('price')!r}"
@@ -38,7 +38,7 @@ class Holding:
 
         try:
             valuation_date = date.fromisoformat(row["valuation_date"])
-        except (ValueError, KeyError) as e:
+        except (ValueError, KeyError, TypeError) as e:
             raise InvalidHoldingError(
                 f"invalid valuation_date: {row.get('valuation_date')!r}"
             ) from e
@@ -48,6 +48,9 @@ class Holding:
                 f"non-finite number: quantity={row['quantity']!r}, "
                 f"price={row['price']!r}"
             )
+
+        if price <= 0:
+            raise InvalidHoldingError(f"non-positive price: {row['price']!r}")
 
         return cls(
             custodian=row["custodian"],
