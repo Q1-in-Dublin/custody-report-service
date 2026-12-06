@@ -1,8 +1,9 @@
 from datetime import date
+from typing import Annotated
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
-from doc_pipeline_api.config import get_settings
+from doc_pipeline_api.config import Settings, get_settings
 from doc_pipeline_api.db import list_holdings
 from doc_pipeline_api.schemas import HoldingOut
 
@@ -16,6 +17,8 @@ def health() -> dict[str, str]:
 
 @app.get("/holdings")
 def get_holdings(
-    custodian_id: int | None = None, valuation_date: date | None = None
+    settings: Annotated[Settings, Depends(get_settings)],
+    custodian_id: int | None = None,
+    valuation_date: date | None = None,
 ) -> list[HoldingOut]:
-    return list_holdings(get_settings().database_url, custodian_id, valuation_date)
+    return list_holdings(settings.database_url, custodian_id, valuation_date)
