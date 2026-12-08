@@ -1,0 +1,45 @@
+from fastapi.testclient import TestClient
+
+from doc_pipeline_api.api import app
+from doc_pipeline_api.errors import HoldingNotFoundError
+from doc_pipeline_api.services import holdings as holdings_service
+
+client = TestClient(app)
+
+
+def test_health():
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+
+
+def test_list_holdings_returns_page(monkeypatch):
+    def fake_page(session, custodian_id, valuation_date, limit, offset):
+        return [], 0
+
+    monkeypatch.setattr(holdings_service, "get_holdings_page", fake_page)
+
+    response = client.get("/holdings?limit=5")
+
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "total": 0, "limit": 5, "offset": 0}
+
+
+def test_limit_above_max_returns_validation_error():
+    response = client.get("/holdings?limit=1000")
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
+
+
+def test_missing_holding_returns_404(monkeypatch):
+    def fake_get(session, custodian_id, isin, valuation_date):
+        raise HoldingNotFoundError("not here")
+
+    monkeypatch.setattr(holdings_service, "get_holding", fake_get)
+
+    response = client.get("/holdings/3/US0000000000/2026-11-30")
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "holding_not_found"
