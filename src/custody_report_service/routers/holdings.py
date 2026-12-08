@@ -4,9 +4,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from doc_pipeline_api.database import get_session
-from doc_pipeline_api.schemas import HoldingOut, HoldingsPage
-from doc_pipeline_api.services import holdings as holdings_service
+from custody_report_service.database import get_session
+from custody_report_service.schemas import HoldingOut, HoldingsPage
+from custody_report_service.services import holdings as holdings_service
 
 router = APIRouter(prefix="/holdings", tags=["holdings"])
 

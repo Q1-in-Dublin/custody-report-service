@@ -3,8 +3,8 @@ from datetime import date
 import pytest
 from openpyxl import load_workbook
 
-from doc_pipeline_api.excel import HEADER, write_holdings_excel
-from doc_pipeline_api.models import Holding
+from custody_report_service.excel import HEADER, write_holdings_excel
+from custody_report_service.models import Holding
 
 VALUATION_DATE = date(2026, 11, 30)
 

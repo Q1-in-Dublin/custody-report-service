@@ -3,8 +3,8 @@ from decimal import Decimal
 
 from pypdf import PdfReader
 
-from doc_pipeline_api.models import Holding
-from doc_pipeline_api.pdf import write_holdings_pdf
+from custody_report_service.models import Holding
+from custody_report_service.pdf import write_holdings_pdf
 
 VALUATION_DATE = date(2026, 11, 30)
 

@@ -1,5 +1,5 @@
 [project]
-name = "doc-pipeline-api"
+name = "custody-report-service"
 version = "0.1.0"
 description = "Document processing pipeline API for custodian holdings reports"
 readme = "README.md"
@@ -19,8 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
-doc-pipeline-api = "doc_pipeline_api:main"
-doc-pipeline = "doc_pipeline_api.cli:app"
+custody-report = "custody_report_service.cli:app"
 
 [build-system]
 requires = ["uv_build>=0.12.6,<0.13.0"]

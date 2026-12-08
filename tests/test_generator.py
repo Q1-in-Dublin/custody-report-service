@@ -1,6 +1,6 @@
-from doc_pipeline_api.generator import generate_holdings, to_row
-from doc_pipeline_api.models import Holding
-from doc_pipeline_api.validation import is_valid_isin
+from custody_report_service.generator import generate_holdings, to_row
+from custody_report_service.models import Holding
+from custody_report_service.validation import is_valid_isin
 
 
 def test_holdings_round_trip_through_from_row():

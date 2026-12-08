@@ -5,11 +5,15 @@ from typing import Annotated
 
 import typer
 
-from doc_pipeline_api.errors import InvalidHoldingError
-from doc_pipeline_api.excel import write_holdings_excel
-from doc_pipeline_api.generator import build_dataset, generate_holdings, write_dataset
-from doc_pipeline_api.models import Holding
-from doc_pipeline_api.pdf import write_holdings_pdf
+from custody_report_service.errors import InvalidHoldingError
+from custody_report_service.excel import write_holdings_excel
+from custody_report_service.generator import (
+    build_dataset,
+    generate_holdings,
+    write_dataset,
+)
+from custody_report_service.models import Holding
+from custody_report_service.pdf import write_holdings_pdf
 
 app = typer.Typer()
 

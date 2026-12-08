@@ -4,8 +4,8 @@ from decimal import Decimal, InvalidOperation
 
 import pytest
 
-from doc_pipeline_api.errors import InvalidHoldingError
-from doc_pipeline_api.models import Holding
+from custody_report_service.errors import InvalidHoldingError
+from custody_report_service.models import Holding
 
 
 def make_row(**overrides: str) -> dict[str, str]:

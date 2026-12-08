@@ -1,8 +1,8 @@
 from fastapi.testclient import TestClient
 
-from doc_pipeline_api.api import app
-from doc_pipeline_api.errors import HoldingNotFoundError
-from doc_pipeline_api.services import holdings as holdings_service
+from custody_report_service.api import app
+from custody_report_service.errors import HoldingNotFoundError
+from custody_report_service.services import holdings as holdings_service
 
 client = TestClient(app)
 

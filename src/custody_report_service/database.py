@@ -4,7 +4,7 @@ from functools import lru_cache
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session
 
-from doc_pipeline_api.config import get_settings
+from custody_report_service.config import get_settings
 
 
 @lru_cache

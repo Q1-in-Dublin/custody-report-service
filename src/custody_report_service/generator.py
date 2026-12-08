@@ -7,8 +7,8 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from doc_pipeline_api.models import Holding
-from doc_pipeline_api.validation import make_isin
+from custody_report_service.models import Holding
+from custody_report_service.validation import make_isin
 
 CUSTODIANS = ["Pershing", "Citi", "BNY"]
 COUNTRIES = ["US", "IE", "GB", "DE"]

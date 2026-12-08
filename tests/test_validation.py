@@ -1,6 +1,6 @@
 import pytest
 
-from doc_pipeline_api.validation import is_valid_isin, make_isin
+from custody_report_service.validation import is_valid_isin, make_isin
 
 
 @pytest.mark.parametrize(

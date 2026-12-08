@@ -1,6 +1,6 @@
 import pytest
 
-from doc_pipeline_api.totals import custodian_total
+from custody_report_service.totals import custodian_total
 
 HEADER = "custodian,isin,valuation_date,quantity,price,currency\n"
 
