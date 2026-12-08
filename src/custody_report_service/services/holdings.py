@@ -1,14 +1,19 @@
 import csv
+import hashlib
 import io
 import logging
 from datetime import date
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from custody_report_service import storage
 from custody_report_service.errors import HoldingNotFoundError, InvalidHoldingError
 from custody_report_service.models import Holding
+from custody_report_service.repositories import documents as documents_repo
 from custody_report_service.repositories import holdings as holdings_repo
+
+logger = logging.getLogger(__name__)
 
 
 def get_holdings_page(
@@ -36,15 +41,18 @@ def get_holding(
 
 
 def load_holdings(session: Session, holdings: list[Holding]) -> int:
-    """Upsert holdings in one transaction. Unknown custodians are skipped.
-    Returns the number of rows inserted or updated."""
-    custodian_ids = holdings_repo.get_custodian_ids(session)
+    count = _load_holdings(session, holdings)
+    session.commit()
+    return count
 
+
+def _load_holdings(session: Session, holdings: list[Holding]) -> int:
+    custodian_ids = holdings_repo.get_custodian_ids(session)
     rows = []
     for h in holdings:
         custodian_id = custodian_ids.get(h.custodian)
-        if custodian_ids is None:
-            logging.warning("unknown custodian %r, skipped %s", h.custodian, h.isin)
+        if custodian_id is None:
+            logger.warning("unknown custodian %r for %s, skipped", h.custodian, h.isin)
             continue
         rows.append(
             {
@@ -57,7 +65,6 @@ def load_holdings(session: Session, holdings: list[Holding]) -> int:
             }
         )
     holdings_repo.upsert_holdings(session, rows)
-    session.commit()
     return len(rows)
 
 
@@ -74,15 +81,48 @@ def parse_holdings(text: str) -> tuple[list[Holding], list[dict]]:
     return holdings, skipped
 
 
-def upload_holdings_csv(session: Session, filename: str, data: bytes) -> dict:
-    key = f"uploads/{date.today().isoformat()}/{filename}"
+def _result_from(doc: dict) -> dict:
+    return {
+        "rows_loaded": doc["rows_loaded"],
+        "rows_skipped": doc["rows_skipped"],
+        "skipped": doc["skipped"],
+    }
+
+
+def upload_holdings_csv(
+    session: Session, filename: str, data: bytes
+) -> tuple[dict, bool]:
+    sha256 = hashlib.sha256(data).hexdigest()
+
+    existing = documents_repo.get_by_sha256(session, sha256)
+    if existing:
+        return _result_from(existing), False
+
+    key = f"uploads/{sha256}.csv"
     storage.put_object(key, data)
 
-    text = data.decode("utf-8")
-    holdings, skipped = parse_holdings(text)
-    rows_loaded = load_holdings(session, holdings)
-    return {
+    holdings, skipped = parse_holdings(data.decode("utf-8"))
+    rows_loaded = _load_holdings(session, holdings)
+    result = {
         "rows_loaded": rows_loaded,
         "rows_skipped": len(skipped),
         "skipped": skipped,
     }
+
+    documents_repo.insert_document(
+        session,
+        {
+            "sha256": sha256,
+            "filename": filename,
+            "storage_key": key,
+            "size_bytes": len(data),
+            **result,
+        },
+    )
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        existing = documents_repo.get_by_sha256(session, sha256)
+        return _result_from(existing), False
+    return result, True

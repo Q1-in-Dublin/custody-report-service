@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, UploadFile
+from fastapi import APIRouter, Depends, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from custody_report_service.database import get_session
@@ -11,14 +11,18 @@ from custody_report_service.services import holdings as holdings_service
 router = APIRouter(prefix="/documents", tags=["documents"])
 
 
-@router.post("")
+@router.post("", status_code=status.HTTP_201_CREATED)
 def upload_document(
     session: Annotated[Session, Depends(get_session)],
     file: UploadFile,
+    response: Response,
 ) -> UploadResult:
     if not (file.filename or "").lower().endswith(".csv"):
         raise UnsupportedFileError(
             f"Only .csv files are accepted, got {file.filename!r}"
         )
     data = file.file.read()
-    return holdings_service.upload_holdings_csv(session, file.filename, data)
+    result, created = holdings_service.upload_holdings_csv(session, file.filename, data)
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return result
