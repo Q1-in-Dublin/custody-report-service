@@ -5,12 +5,13 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from doc_pipeline_api.errors import NotFoundError
-from doc_pipeline_api.routers import holdings
+from doc_pipeline_api.errors import NotFoundError, UnsupportedFileError
+from doc_pipeline_api.routers import documents, holdings
 
-logger = logging.Logger(__name__)
+logger = logging.getLogger(__name__)
 app = FastAPI(title="doc-pipeline-api")
 app.include_router(holdings.router)
+app.include_router(documents.router)
 
 
 def error_body(code: str, message: str, details: list | None = None) -> dict:
@@ -41,6 +42,13 @@ async def handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
         status_code=500,
         content=error_body("internal_error", "Internal server error"),
     )
+
+
+@app.exception_handler(UnsupportedFileError)
+async def handle_unsupported_file(
+    request: Request, exc: UnsupportedFileError
+) -> JSONResponse:
+    return JSONResponse(status_code=415, content=error_body(exc.code, str(exc)))
 
 
 @app.get("/health")

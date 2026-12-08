@@ -19,3 +19,14 @@ class HoldingsPage(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class SkippedRow(BaseModel):
+    line: int
+    reason: str
+
+
+class UploadResult(BaseModel):
+    rows_loaded: int
+    rows_skipped: int
+    skipped: list[SkippedRow]

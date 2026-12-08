@@ -43,3 +43,24 @@ def test_missing_holding_returns_404(monkeypatch):
 
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "holding_not_found"
+
+
+def test_upload_rejects_non_csv():
+    response = client.post(
+        "/documents", files={"file": ("report.pdf", b"%PDF-1.4", "application/pdf")}
+    )
+    assert response.status_code == 415
+    assert response.json()["error"]["code"] == "unsupported_file_type"
+
+
+def test_upload_returns_summary(monkeypatch):
+    def fake_upload(session, text):
+        return {"rows_loaded": 1, "rows_skipped": 0, "skipped": []}
+
+    monkeypatch.setattr(holdings_service, "upload_holdings_csv", fake_upload)
+
+    response = client.post(
+        "/documents", files={"file": ("h.csv", b"custodian,isin\n", "text/csv")}
+    )
+    assert response.status_code == 200
+    assert response.json()["rows_loaded"] == 1
