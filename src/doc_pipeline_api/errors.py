@@ -10,3 +10,9 @@ class NotFoundError(Exception):
 
 class HoldingNotFoundError(NotFoundError):
     code = "holding_not_found"
+
+
+class UnsupportedFileError(Exception):
+    """The uploaded file is not a type we accept. Mapped to HTTP 415."""
+
+    code = "unsupported_file_type"

@@ -1,9 +1,11 @@
+import csv
+import io
 import logging
 from datetime import date
 
 from sqlalchemy.orm import Session
 
-from doc_pipeline_api.errors import HoldingNotFoundError
+from doc_pipeline_api.errors import HoldingNotFoundError, InvalidHoldingError
 from doc_pipeline_api.models import Holding
 from doc_pipeline_api.repositories import holdings as holdings_repo
 
@@ -56,3 +58,22 @@ def load_holdings(session: Session, holdings: list[Holding]) -> int:
     holdings_repo.upsert_holdings(session, rows)
     session.commit()
     return len(rows)
+
+
+def parse_holdings(text: str) -> tuple[list[Holding], list[dict]]:
+    """Parse CSV text into holdings. Invalid rows are skipped with a reason."""
+    holdings: list[Holding] = []
+    skipped: list[dict] = []
+    reader = csv.DictReader(io.StringIO(text))
+    for line_no, row in enumerate(reader, start=2):
+        try:
+            holdings.append(Holding.from_row(row))
+        except InvalidHoldingError as e:
+            skipped.append({"line": line_no, "reason": str(e)})
+    return holdings, skipped
+
+
+def upload_holdings_csv(session: Session, text: str) -> dict:
+    holdings, skipped = parse_holdings(text)
+    loaded = load_holdings(session, holdings)
+    return {"rows_loaded": loaded, "rows_skipped": len(skipped), "skipped": skipped}
