@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from doc_pipeline_api.database import get_session
-from doc_pipeline_api.schemas import HoldingsPage
+from doc_pipeline_api.schemas import HoldingOut, HoldingsPage
 from doc_pipeline_api.services import holdings as holdings_service
 
 router = APIRouter(prefix="/holdings", tags=["holdings"])
@@ -23,3 +23,13 @@ def get_holdings(
         session, custodian_id, valuation_date, limit, offset
     )
     return HoldingsPage(items=items, total=total, limit=limit, offset=offset)
+
+
+@router.get("/{custodian_id}/{isin}/{valuation_date}")
+def get_holding(
+    session: Annotated[Session, Depends(get_session)],
+    custodian_id: int,
+    isin: str,
+    valuation_date: date,
+) -> HoldingOut:
+    return holdings_service.get_holding(session, custodian_id, isin, valuation_date)

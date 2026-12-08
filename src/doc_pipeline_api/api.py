@@ -1,9 +1,46 @@
-from fastapi import FastAPI
+import logging
 
+from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from doc_pipeline_api.errors import NotFoundError
 from doc_pipeline_api.routers import holdings
 
+logger = logging.Logger(__name__)
 app = FastAPI(title="doc-pipeline-api")
 app.include_router(holdings.router)
+
+
+def error_body(code: str, message: str, details: list | None = None) -> dict:
+    return {"error": {"code": code, "message": message, "details": details or []}}
+
+
+@app.exception_handler(NotFoundError)
+async def handle_not_found(request: Request, exc: NotFoundError) -> JSONResponse:
+    return JSONResponse(status_code=404, content=error_body(exc.code, str(exc)))
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation(request: Request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=422,
+        content=error_body(
+            "validation_error",
+            "Request validation failed",
+            jsonable_encoder(exc.errors()),
+        ),
+    )
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("unhandled error on %s %s", request.method, request.url.path)
+    return JSONResponse(
+        status_code=500,
+        content=error_body("internal_error", "Internal server error"),
+    )
 
 
 @app.get("/health")
