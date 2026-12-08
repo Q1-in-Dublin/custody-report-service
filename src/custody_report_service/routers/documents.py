@@ -12,13 +12,13 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 
 
 @router.post("")
-def upload_docuemnt(
+def upload_document(
     session: Annotated[Session, Depends(get_session)],
     file: UploadFile,
 ) -> UploadResult:
-    if not (file.filename or "").lower().endswith("csv"):
+    if not (file.filename or "").lower().endswith(".csv"):
         raise UnsupportedFileError(
             f"Only .csv files are accepted, got {file.filename!r}"
         )
-    text = file.file.read().decode("utf-8")
-    return holdings_service.upload_holdings_csv(session, text)
+    data = file.file.read()
+    return holdings_service.upload_holdings_csv(session, file.filename, data)

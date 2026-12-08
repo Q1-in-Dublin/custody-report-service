@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -7,9 +8,18 @@ from fastapi.responses import JSONResponse
 
 from custody_report_service.errors import NotFoundError, UnsupportedFileError
 from custody_report_service.routers import documents, holdings
+from custody_report_service.storage import ensure_bucket
 
 logger = logging.getLogger(__name__)
-app = FastAPI(title="custody-report-service")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    ensure_bucket()
+    yield
+
+
+app = FastAPI(title="custody-report-service", lifespan=lifespan)
 app.include_router(holdings.router)
 app.include_router(documents.router)
 

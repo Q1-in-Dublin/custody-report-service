@@ -5,6 +5,7 @@ from datetime import date
 
 from sqlalchemy.orm import Session
 
+from custody_report_service import storage
 from custody_report_service.errors import HoldingNotFoundError, InvalidHoldingError
 from custody_report_service.models import Holding
 from custody_report_service.repositories import holdings as holdings_repo
@@ -73,7 +74,15 @@ def parse_holdings(text: str) -> tuple[list[Holding], list[dict]]:
     return holdings, skipped
 
 
-def upload_holdings_csv(session: Session, text: str) -> dict:
+def upload_holdings_csv(session: Session, filename: str, data: bytes) -> dict:
+    key = f"uploads/{date.today().isoformat()}/{filename}"
+    storage.put_object(key, data)
+
+    text = data.decode("utf-8")
     holdings, skipped = parse_holdings(text)
-    loaded = load_holdings(session, holdings)
-    return {"rows_loaded": loaded, "rows_skipped": len(skipped), "skipped": skipped}
+    rows_loaded = load_holdings(session, holdings)
+    return {
+        "rows_loaded": rows_loaded,
+        "rows_skipped": len(skipped),
+        "skipped": skipped,
+    }

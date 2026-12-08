@@ -54,7 +54,11 @@ def test_upload_rejects_non_csv():
 
 
 def test_upload_returns_summary(monkeypatch):
-    def fake_upload(session, text):
+    captured = {}
+
+    def fake_upload(session, filename, data):
+        captured["filename"] = filename
+        captured["data"] = data
         return {"rows_loaded": 1, "rows_skipped": 0, "skipped": []}
 
     monkeypatch.setattr(holdings_service, "upload_holdings_csv", fake_upload)
