@@ -1,8 +1,8 @@
-# doc-pipeline-api
+# custody-report-service
 
-A backend service that ingests custodian holdings reports (CSV, Excel, PDF), extracts and validates the data, and reports what could not be processed.
+A Python backend service that ingests custodian holdings reports, validates every row, stores them idempotently in PostgreSQL and serves them through a REST API. Bad rows are never silently dropped: each one is skipped with a line number and a reason.
 
-> Status: **Module 2 of 6 complete** — validation, report writers and an idempotent PostgreSQL load. The upload API and LLM extraction are next (see [Roadmap](#roadmap)).
+> Status: **Module 3 of 6 in progress** — REST API (FastAPI, SQLAlchemy, Alembic) with CSV upload, pagination and a consistent error format. Async processing, LLM extraction and AWS deployment are next (see [Roadmap](#roadmap)).
 
 ## Why
 
@@ -28,16 +28,16 @@ An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pip
 Requires Python 3.12+, [uv](https://docs.astral.sh/uv/) and Docker (for the database).
 
 ```bash
-git clone https://github.com/Q1-in-Dublin/doc-pipeline-api.git
-cd doc-pipeline-api
+git clone https://github.com/Q1-in-Dublin/custody-report-service.git
+cd custody-report-service
 uv sync
 cp .env.example .env
 
 # Generate a synthetic dataset: CSV with injected errors, ground truth, Excel and PDF
-uv run doc-pipeline generate --rows 50 --seed 42 --errors 0.1 --out-dir out
+uv run custody-report generate --rows 50 --seed 42 --errors 0.1 --out-dir out
 
 # Build a report from any holdings CSV
-uv run doc-pipeline report out/holdings.csv --format pdf --out out/from-csv.pdf
+uv run custody-report report out/holdings.csv --format pdf --out out/from-csv.pdf
 ```
 
 ### Database
@@ -52,7 +52,7 @@ docker compose exec db psql -U postgres -d docpipeline
 Set `DOC_DATABASE_URL` in `.env` as well, then load a seeded synthetic dataset (safe to run repeatedly):
 
 ```bash
-uv run python -m doc_pipeline_api.db
+uv run python -m custody_report_service.db
 ```
 
 On first start (empty volume) the container runs, in order:

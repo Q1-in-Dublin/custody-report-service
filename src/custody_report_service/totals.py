@@ -4,9 +4,9 @@ from collections import defaultdict
 from decimal import Decimal
 from pathlib import Path
 
-from doc_pipeline_api.config import get_settings
-from doc_pipeline_api.errors import InvalidHoldingError
-from doc_pipeline_api.models import Holding
+from custody_report_service.config import get_settings
+from custody_report_service.errors import InvalidHoldingError
+from custody_report_service.models import Holding
 
 logger = logging.getLogger(__name__)
 

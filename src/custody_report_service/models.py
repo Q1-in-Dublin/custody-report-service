@@ -2,8 +2,8 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from doc_pipeline_api.errors import InvalidHoldingError
-from doc_pipeline_api.validation import is_valid_isin
+from custody_report_service.errors import InvalidHoldingError
+from custody_report_service.validation import is_valid_isin
 
 
 @dataclass(frozen=True)

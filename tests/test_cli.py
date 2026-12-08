@@ -1,6 +1,6 @@
 from typer.testing import CliRunner
 
-from doc_pipeline_api.cli import app
+from custody_report_service.cli import app
 
 runner = CliRunner()
 

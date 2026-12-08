@@ -17,9 +17,9 @@ def load_fx_rates(url: str) -> dict[str, Decimal]:
 if __name__ == "__main__":
     from sqlalchemy.orm import Session
 
-    from doc_pipeline_api.database import get_engine
-    from doc_pipeline_api.generator import generate_holdings
-    from doc_pipeline_api.services import holdings as holdings_service
+    from custody_report_service.database import get_engine
+    from custody_report_service.generator import generate_holdings
+    from custody_report_service.services import holdings as holdings_service
 
     logging.basicConfig(level="INFO")
 

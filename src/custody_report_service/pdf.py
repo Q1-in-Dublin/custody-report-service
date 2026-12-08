@@ -5,7 +5,7 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table
 
-from doc_pipeline_api.models import Holding
+from custody_report_service.models import Holding
 
 TABLE_HEADER = ["ISIN", "Quantity", "Price", "Currency", "Value"]
 

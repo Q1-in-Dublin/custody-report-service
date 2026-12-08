@@ -1,8 +1,8 @@
 import json
 from decimal import Decimal
 
-from doc_pipeline_api.generator import build_dataset, write_dataset
-from doc_pipeline_api.totals import custodian_total
+from custody_report_service.generator import build_dataset, write_dataset
+from custody_report_service.totals import custodian_total
 
 
 def test_pipeline_matches_truth(tmp_path):

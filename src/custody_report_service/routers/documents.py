@@ -3,10 +3,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, UploadFile
 from sqlalchemy.orm import Session
 
-from doc_pipeline_api.database import get_session
-from doc_pipeline_api.errors import UnsupportedFileError
-from doc_pipeline_api.schemas import UploadResult
-from doc_pipeline_api.services import holdings as holdings_service
+from custody_report_service.database import get_session
+from custody_report_service.errors import UnsupportedFileError
+from custody_report_service.schemas import UploadResult
+from custody_report_service.services import holdings as holdings_service
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 

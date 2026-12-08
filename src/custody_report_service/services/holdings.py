@@ -5,9 +5,9 @@ from datetime import date
 
 from sqlalchemy.orm import Session
 
-from doc_pipeline_api.errors import HoldingNotFoundError, InvalidHoldingError
-from doc_pipeline_api.models import Holding
-from doc_pipeline_api.repositories import holdings as holdings_repo
+from custody_report_service.errors import HoldingNotFoundError, InvalidHoldingError
+from custody_report_service.models import Holding
+from custody_report_service.repositories import holdings as holdings_repo
 
 
 def get_holdings_page(

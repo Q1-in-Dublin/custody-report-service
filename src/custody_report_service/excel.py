@@ -3,7 +3,7 @@ from pathlib import Path
 
 from openpyxl import Workbook
 
-from doc_pipeline_api.models import Holding
+from custody_report_service.models import Holding
 
 HEADER = ["custodian", "isin", "quantity", "price", "currency", "value"]
 

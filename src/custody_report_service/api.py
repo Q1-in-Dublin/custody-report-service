@@ -5,11 +5,11 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from doc_pipeline_api.errors import NotFoundError, UnsupportedFileError
-from doc_pipeline_api.routers import documents, holdings
+from custody_report_service.errors import NotFoundError, UnsupportedFileError
+from custody_report_service.routers import documents, holdings
 
 logger = logging.getLogger(__name__)
-app = FastAPI(title="doc-pipeline-api")
+app = FastAPI(title="custody-report-service")
 app.include_router(holdings.router)
 app.include_router(documents.router)
 
