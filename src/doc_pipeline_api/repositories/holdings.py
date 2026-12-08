@@ -33,6 +33,17 @@ GET_HOLDING = """
       AND h.valuation_date = :valuation_date
 """
 
+UPSERT_HOLDING = """
+    INSERT INTO holdings
+        (custodian_id, isin, valuation_date, quantity, price, currency)
+    VALUES (:custodian_id, :isin, :valuation_date, :quantity, :price, :currency)
+    ON CONFLICT (custodian_id, isin, valuation_date)
+    DO UPDATE SET
+        quantity = EXCLUDED.quantity,
+        price    = EXCLUDED.price,
+        currency = EXCLUDED.currency
+"""
+
 
 def list_holdings(
     session: Session,
@@ -66,3 +77,13 @@ def get_holding(
         .first()
     )
     return dict(row) if row is not None else None
+
+
+def get_custodian_ids(session: Session) -> dict[str, int]:
+    rows = session.execute(text("SELECT name, id FROM custodians")).all()
+    return {name: id_ for name, id_ in rows}
+
+
+def upsert_holdings(session: Session, rows: list[dict]) -> None:
+    if rows:
+        session.execute(text(UPSERT_HOLDING), rows)
