@@ -20,3 +20,11 @@ class UnsupportedFileError(Exception):
 
 class UnknownCustodianError(Exception):
     code = "unknown_custodian"
+
+
+class InvalidFileFormatError(Exception):
+    code = "invalid_file_format"
+
+
+class DocumentConflictError(Exception):
+    code = "document_conflict"

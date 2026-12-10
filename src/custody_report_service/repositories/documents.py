@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 GET_BY_SHA256 = text("""
     SELECT id, sha256, filename, storage_key, size_bytes,
-           rows_loaded, rows_skipped, skipped, uploaded_at
+           rows_loaded, rows_skipped, skipped, uploaded_at, custodian
     FROM documents
     WHERE sha256 = :sha256
 """)
@@ -13,10 +13,10 @@ GET_BY_SHA256 = text("""
 INSERT_DOCUMENT = text("""
     INSERT INTO documents
         (sha256, filename, storage_key, size_bytes,
-         rows_loaded, rows_skipped, skipped)
+         rows_loaded, rows_skipped, skipped, custodian)
     VALUES
         (:sha256, :filename, :storage_key, :size_bytes,
-         :rows_loaded, :rows_skipped, CAST(:skipped AS JSONB))
+         :rows_loaded, :rows_skipped, CAST(:skipped AS JSONB), :custodian)
     RETURNING id
 """)
 

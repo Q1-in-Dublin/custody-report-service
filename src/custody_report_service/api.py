@@ -7,6 +7,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from custody_report_service.errors import (
+    DocumentConflictError,
+    InvalidFileFormatError,
     NotFoundError,
     UnknownCustodianError,
     UnsupportedFileError,
@@ -73,3 +75,19 @@ def health() -> dict[str, str]:
 @app.exception_handler(UnknownCustodianError)
 def unknown_custodian_handler(request: Request, exc: UnknownCustodianError):
     return JSONResponse(status_code=422, content=error_body(exc.code, str(exc)))
+
+
+@app.exception_handler(InvalidFileFormatError)
+def invalid_file_format_handler(request: Request, exc: InvalidFileFormatError):
+    return JSONResponse(
+        status_code=422,
+        content=error_body(exc.code, str(exc)),
+    )
+
+
+@app.exception_handler(DocumentConflictError)
+def document_conflict_handler(request: Request, exc: DocumentConflictError):
+    return JSONResponse(
+        status_code=409,
+        content=error_body(exc.code, str(exc)),
+    )

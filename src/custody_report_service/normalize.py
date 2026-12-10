@@ -3,6 +3,7 @@ from decimal import Decimal
 
 import pandas as pd
 
+from custody_report_service.errors import InvalidFileFormatError
 from custody_report_service.formats import CANONICAL_FIELDS, CustodianFormat
 from custody_report_service.models import Holding
 
@@ -17,7 +18,19 @@ def _clean_number(s: pd.Series, fmt: CustodianFormat) -> pd.Series:
 
 
 def normalize(text: str, fmt: CustodianFormat) -> list[dict[str, str]]:
-    df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+
+    try:
+        df = pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+
+    except pd.errors.EmptyDataError:
+        raise InvalidFileFormatError("file is empty") from None
+
+    missing = set(fmt.columns) - set(df.columns)
+
+    if missing:
+        raise InvalidFileFormatError(
+            f"{fmt.custodian} file is missing columns: {sorted(missing)}"
+        )
     df = df.rename(columns=fmt.columns)[list(CANONICAL_FIELDS)]
 
     for col in ("quantity", "price"):
