@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session
 
 from custody_report_service import storage
 from custody_report_service.errors import (
+    DocumentConflictError,
     HoldingNotFoundError,
+    InvalidFileFormatError,
     InvalidHoldingError,
     UnknownCustodianError,
 )
@@ -94,6 +96,8 @@ def parse_holdings(text: str) -> tuple[list[Holding], list[dict]]:
 
 def _result_from(doc: dict) -> dict:
     return {
+        "document_id": doc["id"],
+        "custodian": doc["custodian"],
         "rows_loaded": doc["rows_loaded"],
         "rows_skipped": doc["rows_skipped"],
         "skipped": doc["skipped"],
@@ -112,12 +116,17 @@ def upload_holdings_csv(
 
     existing = documents_repo.get_by_sha256(session, sha256)
     if existing:
-        return _result_from(existing), False
+        return _existing_result(existing, custodian)
 
     key = f"uploads/{sha256}.csv"
     storage.put_object(key, data)
 
-    holdings, skipped = parse_rows(normalize(data.decode("utf-8"), fmt))
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise InvalidFileFormatError("file is not valid UTF-8") from None
+
+    holdings, skipped = parse_rows(normalize(text, fmt))
     rows_loaded = _load_holdings(session, holdings)
     result = {
         "rows_loaded": rows_loaded,
@@ -125,13 +134,14 @@ def upload_holdings_csv(
         "skipped": skipped,
     }
 
-    documents_repo.insert_document(
+    document_id = documents_repo.insert_document(
         session,
         {
             "sha256": sha256,
             "filename": filename,
             "storage_key": key,
             "size_bytes": len(data),
+            "custodian": custodian,
             **result,
         },
     )
@@ -140,5 +150,14 @@ def upload_holdings_csv(
     except IntegrityError:
         session.rollback()
         existing = documents_repo.get_by_sha256(session, sha256)
-        return _result_from(existing), False
-    return result, True
+        return _existing_result(existing, custodian)
+    return {"document_id": document_id, "custodian": custodian, **result}, True
+
+
+def _existing_result(existing: dict, custodian: str) -> tuple[dict, bool]:
+    if existing["custodian"] != custodian:
+        raise DocumentConflictError(
+            f"This file was already processed as {existing['custodian']!r}, "
+            f"not {custodian!r}"
+        )
+    return _result_from(existing), False

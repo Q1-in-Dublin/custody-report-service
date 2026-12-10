@@ -30,3 +30,19 @@ class UploadResult(BaseModel):
     rows_loaded: int
     rows_skipped: int
     skipped: list[SkippedRow]
+
+
+class UploadedResult(BaseModel):
+    document_id: int
+    custodian_id: int
+    rows_loaded: int
+    rows_skipped: int
+    skipped: list[SkippedRow]
+
+
+class UploadResult(BaseModel):
+    document_id: int
+    custodian: str | None
+    rows_loaded: int
+    rows_skipped: int
+    skipped: list[SkippedRow]

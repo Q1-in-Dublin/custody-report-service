@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import pytest
 
+from custody_report_service.errors import InvalidFileFormatError
 from custody_report_service.formats import FORMATS
 from custody_report_service.models import Holding
 from custody_report_service.normalize import denormalize, normalize
@@ -34,3 +35,14 @@ def test_round_trip(custodian):
     restored = Holding.from_row(rows[0])
 
     assert restored == original
+
+
+def test_normalize_empty_file_raises():
+    with pytest.raises(InvalidFileFormatError, match="empty"):
+        normalize("", FORMATS["Citi"])
+
+
+def test_normailze_wrong_columns_raises():
+    bny_text = "isin_code,as_of,shares,px,ccy\nX,20261130,1,1,USD\n"
+    with pytest.raises(InvalidFileFormatError, match="missing columns"):
+        normalize(bny_text, FORMATS["Citi"])
