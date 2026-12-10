@@ -6,7 +6,11 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from custody_report_service.errors import NotFoundError, UnsupportedFileError
+from custody_report_service.errors import (
+    NotFoundError,
+    UnknownCustodianError,
+    UnsupportedFileError,
+)
 from custody_report_service.routers import documents, holdings
 from custody_report_service.storage import ensure_bucket
 
@@ -64,3 +68,8 @@ async def handle_unsupported_file(
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.exception_handler(UnknownCustodianError)
+def unknown_custodian_handler(request: Request, exc: UnknownCustodianError):
+    return JSONResponse(status_code=422, content=error_body(exc.code, str(exc)))

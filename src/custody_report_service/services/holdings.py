@@ -2,14 +2,21 @@ import csv
 import hashlib
 import io
 import logging
+from collections.abc import Iterable
 from datetime import date
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from custody_report_service import storage
-from custody_report_service.errors import HoldingNotFoundError, InvalidHoldingError
+from custody_report_service.errors import (
+    HoldingNotFoundError,
+    InvalidHoldingError,
+    UnknownCustodianError,
+)
+from custody_report_service.formats import FORMATS
 from custody_report_service.models import Holding
+from custody_report_service.normalize import normalize
 from custody_report_service.repositories import documents as documents_repo
 from custody_report_service.repositories import holdings as holdings_repo
 
@@ -68,17 +75,21 @@ def _load_holdings(session: Session, holdings: list[Holding]) -> int:
     return len(rows)
 
 
-def parse_holdings(text: str) -> tuple[list[Holding], list[dict]]:
-    """Parse CSV text into holdings. Invalid rows are skipped with a reason."""
+def parse_rows(rows: Iterable[dict]) -> tuple[list[Holding], list[dict]]:
+    """Validate rows into holdings. Invalid rows are skipped with a reason."""
     holdings: list[Holding] = []
     skipped: list[dict] = []
-    reader = csv.DictReader(io.StringIO(text))
-    for line_no, row in enumerate(reader, start=2):
+    for line_no, row in enumerate(rows, start=2):
         try:
             holdings.append(Holding.from_row(row))
         except InvalidHoldingError as e:
             skipped.append({"line": line_no, "reason": str(e)})
     return holdings, skipped
+
+
+def parse_holdings(text: str) -> tuple[list[Holding], list[dict]]:
+    """Parse canonical CSV text into holdings"""
+    return parse_rows(csv.DictReader(io.StringIO(text)))
 
 
 def _result_from(doc: dict) -> dict:
@@ -90,8 +101,13 @@ def _result_from(doc: dict) -> dict:
 
 
 def upload_holdings_csv(
-    session: Session, filename: str, data: bytes
+    session: Session, custodian: str, filename: str, data: bytes
 ) -> tuple[dict, bool]:
+    fmt = FORMATS.get(custodian)
+    if fmt is None:
+        raise UnknownCustodianError(
+            f"Unknown custodian {custodian!r}. Supported: {sorted(FORMATS)}"
+        )
     sha256 = hashlib.sha256(data).hexdigest()
 
     existing = documents_repo.get_by_sha256(session, sha256)
@@ -101,7 +117,7 @@ def upload_holdings_csv(
     key = f"uploads/{sha256}.csv"
     storage.put_object(key, data)
 
-    holdings, skipped = parse_holdings(data.decode("utf-8"))
+    holdings, skipped = parse_rows(normalize(data.decode("utf-8"), fmt))
     rows_loaded = _load_holdings(session, holdings)
     result = {
         "rows_loaded": rows_loaded,
