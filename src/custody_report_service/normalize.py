@@ -1,8 +1,10 @@
 import io
+from decimal import Decimal
 
 import pandas as pd
 
 from custody_report_service.formats import CANONICAL_FIELDS, CustodianFormat
+from custody_report_service.models import Holding
 
 
 def _clean_number(s: pd.Series, fmt: CustodianFormat) -> pd.Series:
@@ -28,3 +30,22 @@ def normalize(text: str, fmt: CustodianFormat) -> list[dict[str, str]]:
 
     df.insert(0, "custodian", fmt.custodian)
     return df.to_dict(orient="records")
+
+
+def _format_number(value: Decimal, fmt: CustodianFormat) -> str:
+    s = f"{value:,f}"
+    s = s.replace(",", "\0")
+    s = s.replace(".", fmt.decimal_sep)
+    return s.replace("\0", fmt.thousands_sep or "")
+
+
+def denormalize(holding: Holding, fmt: CustodianFormat) -> dict[str, str]:
+    canonical = {
+        "isin": holding.isin,
+        "valuation_date": holding.valuation_date.strftime(fmt.date_format),
+        "quantity": _format_number(holding.quantity, fmt),
+        "price": _format_number(holding.price, fmt),
+        "currency": holding.currency,
+    }
+    reverse = {v: k for k, v in fmt.columns.items()}  # 공통 → 원본
+    return {reverse[field]: value for field, value in canonical.items()}

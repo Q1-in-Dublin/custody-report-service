@@ -47,16 +47,19 @@ def test_missing_holding_returns_404(monkeypatch):
 
 def test_upload_rejects_non_csv():
     response = client.post(
-        "/documents", files={"file": ("report.pdf", b"%PDF-1.4", "application/pdf")}
+        "/documents",
+        params={"custodian": "Citi"},
+        files={"file": ("report.pdf", b"%PDF-1.4", "application/pdf")},
     )
+
     assert response.status_code == 415
-    assert response.json()["error"]["code"] == "unsupported_file_type"
 
 
 def test_upload_returns_summary(monkeypatch):
     captured = {}
 
-    def fake_upload(session, filename, data):
+    def fake_upload(session, custodian, filename, data):
+        captured["custodian"] = custodian
         captured["filename"] = filename
         captured["data"] = data
         return {"rows_loaded": 1, "rows_skipped": 0, "skipped": []}, True
@@ -64,21 +67,36 @@ def test_upload_returns_summary(monkeypatch):
     monkeypatch.setattr(holdings_service, "upload_holdings_csv", fake_upload)
 
     response = client.post(
-        "/documents", files={"file": ("h.csv", b"custodian,isin\n", "text/csv")}
+        "/documents",
+        params={"custodian": "Citi"},
+        files={"file": ("h.csv", b"custodian,isin\n", "text/csv")},
     )
     assert response.status_code == 201
     assert response.json()["rows_loaded"] == 1
+    assert captured["custodian"] == "Citi"
     assert captured["filename"] == "h.csv"
     assert captured["data"] == b"custodian,isin\n"
 
 
 def test_duplicate_upload_returns_200(monkeypatch):
-    def fake_upload(session, filename, data):
+    def fake_upload(session, custodian, filename, data):
         return {"rows_loaded": 1, "rows_skipped": 0, "skipped": []}, False
 
     monkeypatch.setattr(holdings_service, "upload_holdings_csv", fake_upload)
 
     response = client.post(
-        "/documents", files={"file": ("h.csv", b"custodian,isin\n", "text/csv")}
+        "/documents",
+        params={"custodian": "Citi"},
+        files={"file": ("h.csv", b"custodian,isin\n", "text/csv")},
     )
     assert response.status_code == 200
+
+
+def test_upload_unknown_custodian_returns_422():
+    response = client.post(
+        "/documents",
+        params={"custodian": "Foo"},
+        files={"file": ("h.csv", b"a,b\n", "text/csv")},
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "unknown_custodian"

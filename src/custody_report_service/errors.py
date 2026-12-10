@@ -16,3 +16,7 @@ class UnsupportedFileError(Exception):
     """The uploaded file is not a type we accept. Mapped to HTTP 415."""
 
     code = "unsupported_file_type"
+
+
+class UnknownCustodianError(Exception):
+    code = "unknown_custodian"
