@@ -57,13 +57,13 @@ uv run python -m custody_report_service.db
 
 On first start (empty volume) the container runs, in order:
 
-| Script                  | Creates                                                       |
-| ----------------------- | ------------------------------------------------------------- |
-| `sql/schema.sql`        | `holdings` and `fx_rates` tables                              |
-| `sql/constraints.sql`   | NOT NULL, CHECK and FK constraints, `custodians` table        |
-| `sql/valuation_date.sql`| `valuation_date` column and primary key `(custodian_id, isin, valuation_date)` |
-| `sql/seed.sql`          | FX rates (USD, EUR, GBP) and custodians (Pershing, Citi, BNY) |
-| `sql/drop_custodian_name.sql` | Drops `holdings.custodian`; names come from `custodians` via `custodian_id` |
+| Script                        | Creates                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| `sql/schema.sql`              | `holdings` and `fx_rates` tables                                               |
+| `sql/constraints.sql`         | NOT NULL, CHECK and FK constraints, `custodians` table                         |
+| `sql/valuation_date.sql`      | `valuation_date` column and primary key `(custodian_id, isin, valuation_date)` |
+| `sql/seed.sql`                | FX rates (USD, EUR, GBP) and custodians (Pershing, Citi, BNY)                  |
+| `sql/drop_custodian_name.sql` | Drops `holdings.custodian`; names come from `custodians` via `custodian_id`    |
 
 These scripts run only when the volume is empty. After changing any of them, rebuild the database:
 
@@ -75,9 +75,31 @@ docker compose up -d
 ## Development
 
 ```bash
-uv run pytest          # 66 tests
+uv run pytest          # 81 unit tests; 3 integration tests skipped without TEST_DATABASE_URL
 uv run ruff check .
 uv run ruff format --check .
+```
+
+### Integration tests
+
+Integration tests run the full request path (router → service → repository → PostgreSQL) against a separate `docpipeline_test` database. Object storage is stubbed. They are skipped when `TEST_DATABASE_URL` is not set.
+
+One-time setup:
+
+```bash
+docker compose exec db createdb -U postgres docpipeline_test
+for f in sql/schema.sql sql/constraints.sql sql/valuation_date.sql sql/seed.sql sql/drop_custodian_name.sql; do
+  docker compose exec -T db psql -U postgres -d docpipeline_test -v ON_ERROR_STOP=1 < "$f"
+done
+export TEST_DB_URL=$(grep '^DOC_DATABASE_URL=' .env | cut -d= -f2- | sed 's#/docpipeline$#/docpipeline_test#')
+DOC_DATABASE_URL=$TEST_DB_URL uv run alembic stamp bab169a05e93
+DOC_DATABASE_URL=$TEST_DB_URL uv run alembic upgrade head
+```
+
+Run:
+
+```bash
+TEST_DATABASE_URL=$TEST_DB_URL pytest tests/integration -v
 ```
 
 ## Roadmap
