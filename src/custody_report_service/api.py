@@ -7,9 +7,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from custody_report_service.errors import (
+    AuthenticationError,
     DocumentConflictError,
     InvalidFileFormatError,
     NotFoundError,
+    PermissionDeniedError,
     UnknownCustodianError,
     UnsupportedFileError,
 )
@@ -91,3 +93,17 @@ def document_conflict_handler(request: Request, exc: DocumentConflictError):
         status_code=409,
         content=error_body(exc.code, str(exc)),
     )
+
+
+@app.exception_handler(AuthenticationError)
+def authentication_error_handler(request: Request, exc: AuthenticationError):
+    return JSONResponse(
+        status_code=401,
+        content=error_body(exc.code, str(exc)),
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+@app.exception_handler(PermissionDeniedError)
+def permission_denied_handler(request: Request, exc: PermissionDeniedError):
+    return JSONResponse(status_code=403, content=error_body(exc.code, str(exc)))

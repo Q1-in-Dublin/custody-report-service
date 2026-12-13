@@ -1,6 +1,8 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from custody_report_service.api import app
+from custody_report_service.dependencies import get_api_key
 from custody_report_service.errors import (
     DocumentConflictError,
     HoldingNotFoundError,
@@ -148,3 +150,14 @@ def test_upload_conflicting_custodian_returns_409(monkeypatch):
     )
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "document_conflict"
+
+
+@pytest.fixture(autouse=True)
+def fake_api_key():
+    app.dependency_overrides[get_api_key] = lambda: {
+        "id": 1,
+        "name": "test",
+        "scopes": ["holdings:read", "documents:write"],
+    }
+    yield
+    app.dependency_overrides.clear()

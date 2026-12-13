@@ -5,10 +5,15 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from custody_report_service.database import get_session
+from custody_report_service.dependencies import require_scope
 from custody_report_service.schemas import HoldingOut, HoldingsPage
 from custody_report_service.services import holdings as holdings_service
 
-router = APIRouter(prefix="/holdings", tags=["holdings"])
+router = APIRouter(
+    prefix="/holdings",
+    tags=["holdings"],
+    dependencies=[Depends(require_scope("holdings:read"))],
+)
 
 
 @router.get("")

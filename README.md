@@ -17,12 +17,13 @@ This project generalises that problem: every row is validated, bad rows are skip
 - **Synthetic data generator** — deterministic (same seed → same files), with a configurable share of rows corrupted in five different ways.
 - **Ground truth** — `truth.json` with per-custodian totals and the exact line numbers that must be skipped.
 - **Report writers** — Excel (one sheet per custodian plus a summary) and PDF (one section per custodian with totals).
-- **CLI** — `generate` and `report` commands.
+- **CLI** — `generate`, `report` and `create-key` commands.
 - **PostgreSQL load** — holdings are upserted in one transaction on `(custodian_id, isin, valuation_date)`. Loading the same file again changes nothing; a corrected file for the same date replaces the old values.
 - **Database rules** — NOT NULL, CHECK and foreign-key constraints mirror the Python validation, custodians are normalised into their own table, and the whole schema is built by Alembic migrations from an empty database.
 - **REST API** — `POST /documents` uploads a holdings CSV; `GET /holdings` lists holdings with filters and pagination; `GET /holdings/{custodian_id}/{isin}/{valuation_date}` returns one. Errors share one format: `{"error": {"code", "message", "details"}}`.
 - **Custodian layouts** — Pershing, Citi and BNY each send different column names, date formats and number formats (`1.500,00`, `20261130`). Formats are declared as data and normalised with pandas into one canonical schema; a round-trip test covers every format.
 - **Upload safety** — each file is identified by the SHA-256 of its content: re-uploading returns the original result (`200`), the same content under another custodian is a conflict (`409`), and concurrent uploads are resolved by a `UNIQUE` constraint. Empty files, wrong layouts and non-UTF-8 files return `422`; Excel's UTF-8 BOM is accepted.
+- **API keys** — every `/holdings` and `/documents` request needs `Authorization: Bearer <key>`. Only the SHA-256 hash of a key is stored, keys can be revoked, and each key carries scopes (`holdings:read`, `documents:write`). A missing, unknown or revoked key returns `401` with `WWW-Authenticate: Bearer`; a valid key without the required scope returns `403`.
 - **Object storage** — the original file is stored in S3-compatible storage (MinIO) at `uploads/<sha256>.csv` before parsing, so rejected files are kept for audit.
 - **Containers and CI** — `docker compose up` starts PostgreSQL, MinIO, a one-shot migration job and the API (multi-stage image, non-root user). GitHub Actions runs `ruff`, `alembic upgrade head` and all unit and integration tests on every pull request.
 
@@ -65,7 +66,7 @@ Compose starts the services in order:
 
 Inside the Compose network the API reaches the database at `db:5432` and MinIO at `storage:9000`; `compose.yaml` overrides `DOC_DATABASE_URL` and `DOC_STORAGE_ENDPOINT` for the containers, so `.env` keeps the `localhost` values used when running on the host.
 
-The schema is built entirely by Alembic: the baseline migration creates `fx_rates`, `custodians` and `holdings` with their constraints and seed data, and later migrations add the `valuation_date` index and the `documents` table.
+The schema is built entirely by Alembic: the baseline migration creates `fx_rates`, `custodians` and `holdings` with their constraints and seed data, and later migrations add the `valuation_date` index and the `documents` and `api_keys` tables.
 
 Load a seeded synthetic dataset (safe to run repeatedly):
 
@@ -88,10 +89,39 @@ uv run alembic upgrade head
 uv run uvicorn custody_report_service.api:app --reload
 ```
 
+### Authentication
+
+Every endpoint except `/health` needs an API key. Create one with the CLI; the key is printed once and only its hash is stored:
+
+```bash
+uv run custody-report create-key --name local-dev --scope holdings:read --scope documents:write
+# Created API key 1 (local-dev)
+# crs_...
+# Store it now. It cannot be shown again.
+```
+
+Send it as a bearer token:
+
+```bash
+export KEY='crs_...'
+curl -H "Authorization: Bearer $KEY" http://127.0.0.1:8000/holdings
+```
+
+| Scope             | Grants                                  |
+| ----------------- | --------------------------------------- |
+| `holdings:read`   | `GET /holdings` and `GET /holdings/...` |
+| `documents:write` | `POST /documents`                       |
+
+To revoke a key, set `revoked_at`; the row is kept for audit:
+
+```bash
+docker compose exec db psql -U postgres -d docpipeline -c "UPDATE api_keys SET revoked_at = now() WHERE id = 1"
+```
+
 ## Development
 
 ```bash
-uv run pytest          # 81 unit tests; 11 integration tests skipped without TEST_DATABASE_URL
+uv run pytest          # 86 unit tests; 17 integration tests skipped without TEST_DATABASE_URL
 uv run ruff check .
 uv run ruff format --check .
 ```
