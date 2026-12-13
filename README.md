@@ -2,7 +2,7 @@
 
 A Python backend service that ingests custodian holdings reports, validates every row, stores them idempotently in PostgreSQL and serves them through a REST API. Bad rows are never silently dropped: each one is skipped with a line number and a reason.
 
-> Status: **Module 3 of 6 in progress** — REST API (FastAPI, SQLAlchemy, Alembic) with CSV upload, pagination and a consistent error format. Async processing, LLM extraction and AWS deployment are next (see [Roadmap](#roadmap)).
+> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys, async processing and webhooks are next (see [Roadmap](#roadmap)).
 
 ## Why
 
@@ -19,9 +19,14 @@ This project generalises that problem: every row is validated, bad rows are skip
 - **Report writers** — Excel (one sheet per custodian plus a summary) and PDF (one section per custodian with totals).
 - **CLI** — `generate` and `report` commands.
 - **PostgreSQL load** — holdings are upserted in one transaction on `(custodian_id, isin, valuation_date)`. Loading the same file again changes nothing; a corrected file for the same date replaces the old values.
-- **Database rules** — NOT NULL, CHECK and foreign-key constraints mirror the Python validation, custodians are normalised into their own table, and every schema change is a separate migration file.
+- **Database rules** — NOT NULL, CHECK and foreign-key constraints mirror the Python validation, custodians are normalised into their own table, and the whole schema is built by Alembic migrations from an empty database.
+- **REST API** — `POST /documents` uploads a holdings CSV; `GET /holdings` lists holdings with filters and pagination; `GET /holdings/{custodian_id}/{isin}/{valuation_date}` returns one. Errors share one format: `{"error": {"code", "message", "details"}}`.
+- **Custodian layouts** — Pershing, Citi and BNY each send different column names, date formats and number formats (`1.500,00`, `20261130`). Formats are declared as data and normalised with pandas into one canonical schema; a round-trip test covers every format.
+- **Upload safety** — each file is identified by the SHA-256 of its content: re-uploading returns the original result (`200`), the same content under another custodian is a conflict (`409`), and concurrent uploads are resolved by a `UNIQUE` constraint. Empty files, wrong layouts and non-UTF-8 files return `422`; Excel's UTF-8 BOM is accepted.
+- **Object storage** — the original file is stored in S3-compatible storage (MinIO) at `uploads/<sha256>.csv` before parsing, so rejected files are kept for audit.
+- **Containers and CI** — `docker compose up` starts PostgreSQL, MinIO, a one-shot migration job and the API (multi-stage image, non-root user). GitHub Actions runs `ruff`, `alembic upgrade head` and all unit and integration tests on every pull request.
 
-An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pipeline on it, and checks that the totals and skipped lines match `truth.json` exactly.
+An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pipeline on it, and checks that the totals and skipped lines match `truth.json` exactly. Integration tests run the full request path against PostgreSQL, each inside a transaction that is rolled back at the end.
 
 ## Quick start
 
@@ -115,7 +120,7 @@ TEST_DATABASE_URL=$TEST_DB_URL pytest tests/integration -v
 | ------ | ---------------------------------------------------------------------------------------- |
 | 1 ✅   | Synthetic report generator, validation, Excel/PDF writers, CLI                           |
 | 2 ✅   | Load reports into PostgreSQL without duplicates                                          |
-| 3      | FastAPI upload API, SQLAlchemy and Alembic migrations, object storage, CI                |
-| 4      | Async processing, idempotency, webhooks, API keys, caching                               |
+| 3 ✅   | FastAPI upload API, SQLAlchemy and Alembic migrations, object storage, CI                |
+| 4 🔄   | API keys, async processing, idempotency, webhooks, caching and rate limiting             |
 | 5      | LLM extraction from PDFs, validation rules, accuracy evaluation against the ground truth |
 | 6      | AWS deployment with Terraform, logging and metrics                                       |
