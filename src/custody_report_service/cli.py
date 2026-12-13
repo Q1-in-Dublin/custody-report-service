@@ -4,7 +4,9 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from sqlalchemy.orm import Session
 
+from custody_report_service.database import get_engine
 from custody_report_service.errors import InvalidHoldingError
 from custody_report_service.excel import write_holdings_excel
 from custody_report_service.generator import (
@@ -14,6 +16,7 @@ from custody_report_service.generator import (
 )
 from custody_report_service.models import Holding
 from custody_report_service.pdf import write_holdings_pdf
+from custody_report_service.services import api_keys as api_keys_service
 
 app = typer.Typer()
 
@@ -74,3 +77,20 @@ def generate(
     write_holdings_pdf(holdings, out_dir / "report.pdf")
     corrupted = len(truth["skipped_lines"])
     typer.echo(f"Wrote {len(csv_rows)} rows ({corrupted} corrupted) to {out_dir}")
+
+
+@app.command("create-key")
+def create_key(
+    name: Annotated[str, typer.Option("--name")],
+    scopes: Annotated[list[str], typer.Option("--scope")],
+) -> None:
+    with Session(get_engine()) as session:
+        try:
+            key_id, raw_key = api_keys_service.issue_api_key(session, name, scopes)
+        except ValueError as exc:
+            typer.echo(str(exc), err=True)
+            raise typer.Exit(code=1) from None
+
+    typer.echo(f"Created API key {key_id} ({name})")
+    typer.echo(raw_key)
+    typer.echo("Store it now. It cannot be shown again.")

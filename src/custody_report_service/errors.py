@@ -28,3 +28,15 @@ class InvalidFileFormatError(Exception):
 
 class DocumentConflictError(Exception):
     code = "document_conflict"
+
+
+class AuthenticationError(Exception):
+    """Missing, malformed, unknown or revoked API key. Mapped to HTTP 401."""
+
+    code = "invalid_api_key"
+
+
+class PermissionDeniedError(Exception):
+    """Valid key without the required scope. Mapped to HTTP 403."""
+
+    code = "insufficient_scope"

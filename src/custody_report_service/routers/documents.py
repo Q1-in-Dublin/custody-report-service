@@ -4,11 +4,16 @@ from fastapi import APIRouter, Depends, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from custody_report_service.database import get_session
+from custody_report_service.dependencies import require_scope
 from custody_report_service.errors import UnsupportedFileError
 from custody_report_service.schemas import UploadResult
 from custody_report_service.services import holdings as holdings_service
 
-router = APIRouter(prefix="/documents", tags=["documents"])
+router = APIRouter(
+    prefix="/documents",
+    tags=["documents"],
+    dependencies=[Depends(require_scope("documents:write"))],
+)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
