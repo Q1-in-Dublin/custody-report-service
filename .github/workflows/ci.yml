@@ -38,6 +38,7 @@ jobs:
             DOC_STORAGE_ENDPOINT: http://localhost:9000
             DOC_STORAGE_ACCESS_KEY: ci
             DOC_STORAGE_SECRET_KEY: ci-secret
+            DOC_REDIS_URL: redis://localhost:6479/0
 
         steps:
             - uses: actions/checkout@v5
