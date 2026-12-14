@@ -134,3 +134,4 @@ tests/integration real PostgreSQL, transaction rollback per test
 - Branch names: `feat/`, `fix/`, `refactor/`, `test/`, `docs/`, `ci/`.
 - Commit and PR titles follow `type: summary` (Conventional Commits). PRs are squash-merged, so the PR title becomes the commit message on `main`.
 - PR descriptions are in English with Summary, Changes, Design notes, Known limitations, How to test.
+- Before merging, comment `@coderabbitai review` on the PR and wait for the review. Reply to each comment: fix it, explain why it is intentional, or note it as out of scope.

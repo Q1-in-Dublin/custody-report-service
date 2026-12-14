@@ -2,7 +2,7 @@
 
 A Python backend service that ingests custodian holdings reports, validates every row, stores them idempotently in PostgreSQL and serves them through a REST API. Bad rows are never silently dropped: each one is skipped with a line number and a reason.
 
-> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys, async processing and webhooks are next (see [Roadmap](#roadmap)).
+> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys are in place; async processing and webhooks are next (see [Roadmap](#roadmap)).
 
 ## Why
 
@@ -23,9 +23,9 @@ This project generalises that problem: every row is validated, bad rows are skip
 - **REST API** — `POST /documents` uploads a holdings CSV; `GET /holdings` lists holdings with filters and pagination; `GET /holdings/{custodian_id}/{isin}/{valuation_date}` returns one. Errors share one format: `{"error": {"code", "message", "details"}}`.
 - **Custodian layouts** — Pershing, Citi and BNY each send different column names, date formats and number formats (`1.500,00`, `20261130`). Formats are declared as data and normalised with pandas into one canonical schema; a round-trip test covers every format.
 - **Upload safety** — each file is identified by the SHA-256 of its content: re-uploading returns the original result (`200`), the same content under another custodian is a conflict (`409`), and concurrent uploads are resolved by a `UNIQUE` constraint. Empty files, wrong layouts and non-UTF-8 files return `422`; Excel's UTF-8 BOM is accepted.
-- **API keys** — every `/holdings` and `/documents` request needs `Authorization: Bearer <key>`. Only the SHA-256 hash of a key is stored, keys can be revoked, and each key carries scopes (`holdings:read`, `documents:write`). A missing, unknown or revoked key returns `401` with `WWW-Authenticate: Bearer`; a valid key without the required scope returns `403`.
+- **API keys** — every `/holdings` and `/documents` request needs `Authorization: Bearer <key>`. Only the SHA-256 hash of a key is stored, keys can be revoked, and each key carries scopes (`holdings:read`, `documents:write`). A missing, unknown or revoked key returns `401` with `WWW-Authenticate: Bearer`; a valid key without the required scope returns `403`. Secret settings (database URL, storage secret key) are `SecretStr`, so printing or logging the settings never shows them.
 - **Object storage** — the original file is stored in S3-compatible storage (MinIO) at `uploads/<sha256>.csv` before parsing, so rejected files are kept for audit.
-- **Containers and CI** — `docker compose up` starts PostgreSQL, MinIO, a one-shot migration job and the API (multi-stage image, non-root user). GitHub Actions runs `ruff`, `alembic upgrade head` and all unit and integration tests on every pull request.
+- **Containers and CI** — `docker compose up` starts PostgreSQL, MinIO, a one-shot migration job and the API (multi-stage image, non-root user). GitHub Actions runs `ruff`, `alembic upgrade head` and all unit and integration tests on every pull request, and CodeRabbit adds an AI review before merge.
 
 An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pipeline on it, and checks that the totals and skipped lines match `truth.json` exactly. Integration tests run the full request path against PostgreSQL, each inside a transaction that is rolled back at the end.
 
@@ -121,7 +121,7 @@ docker compose exec db psql -U postgres -d docpipeline -c "UPDATE api_keys SET r
 ## Development
 
 ```bash
-uv run pytest          # 86 unit tests; 17 integration tests skipped without TEST_DATABASE_URL
+uv run pytest          # 88 unit tests; 17 integration tests skipped without TEST_DATABASE_URL
 uv run ruff check .
 uv run ruff format --check .
 ```
