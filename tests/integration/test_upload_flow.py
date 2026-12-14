@@ -105,8 +105,6 @@ def test_same_rows_in_a_different_file_do_not_duplicate_holdings(client):
     assert second.status_code == 201
     assert client.get("/holdings").json()["total"] == 1
 
-    # 6. 단건 조회: 있음
-
 
 def test_get_single_holding(client):
     upload(client, CITI_CSV)
@@ -117,7 +115,6 @@ def test_get_single_holding(client):
     assert response.json()["custodian"] == "Citi"
 
 
-# 7. 단건 조회: 없음
 def test_get_missing_holding_returns_404(client):
     response = client.get(f"/holdings/{CITI_ID}/US0378331005/2026-11-30")
 
@@ -125,7 +122,6 @@ def test_get_missing_holding_returns_404(client):
     assert response.json()["error"]["code"] == "holding_not_found"
 
 
-# 8. 페이지네이션
 def test_pagination_returns_total_and_one_page(client):
     upload(client, TWO_ROWS_CSV)
 
@@ -135,7 +131,6 @@ def test_pagination_returns_total_and_one_page(client):
     assert len(page["items"]) == 1
 
 
-# 9. 빈 파일
 def test_empty_file_returns_422(client):
     response = upload(client, b"")
 
@@ -143,7 +138,6 @@ def test_empty_file_returns_422(client):
     assert response.json()["error"]["code"] == "invalid_file_format"
 
 
-# 10. 커스터디언과 컬럼이 안 맞는 파일
 def test_wrong_layout_returns_422_with_missing_columns(client):
     response = upload(client, BNY_CSV, custodian="Citi")
 
@@ -151,7 +145,6 @@ def test_wrong_layout_returns_422_with_missing_columns(client):
     assert "missing columns" in response.json()["error"]["message"]
 
 
-# 11. 엑셀이 붙이는 BOM
 def test_bom_prefixed_file_is_accepted(client):
     response = upload(client, b"\xef\xbb\xbf" + CITI_CSV)
 
