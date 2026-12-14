@@ -1,3 +1,5 @@
 # CLAUDE.md
 
-Read and follow [AGENTS.md](AGENTS.md). It is the single source of instructions for AI coding agents in this repository.
+@AGENTS.md
+
+AGENTS.md is the single source of instructions for AI coding agents in this repository.
