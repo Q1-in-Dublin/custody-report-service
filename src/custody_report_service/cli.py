@@ -4,8 +4,10 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from rq import Worker
 from sqlalchemy.orm import Session
 
+from custody_report_service.config import get_settings
 from custody_report_service.database import get_engine
 from custody_report_service.errors import InvalidHoldingError
 from custody_report_service.excel import write_holdings_excel
@@ -16,6 +18,7 @@ from custody_report_service.generator import (
 )
 from custody_report_service.models import Holding
 from custody_report_service.pdf import write_holdings_pdf
+from custody_report_service.queue import get_queue, get_redis
 from custody_report_service.services import api_keys as api_keys_service
 
 app = typer.Typer()
@@ -94,3 +97,11 @@ def create_key(
     typer.echo(f"Created API key {key_id} ({name})")
     typer.echo(raw_key)
     typer.echo("Store it now. It cannot be shown again.")
+
+
+@app.command()
+def worker() -> None:
+    """Run an RQ worker that processes the uploads queue."""
+    logging.basicConfig(level=get_settings().log_level)
+    w = Worker([get_queue()], connection=get_redis())
+    w.work()

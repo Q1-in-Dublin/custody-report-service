@@ -23,6 +23,7 @@ def make_settings() -> Settings:
         storage_endpoint="http://localhost:9000",
         storage_access_key="minio",
         storage_secret_key=STORAGE_SECRET,
+        redis_url="redis://localhost:6379/0",
     )
 
 

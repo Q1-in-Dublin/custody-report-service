@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     storage_access_key: str
     storage_secret_key: SecretStr
     storage_bucket: str = "documents"
+    redis_url: SecretStr
 
 
 @lru_cache

@@ -2,7 +2,7 @@
 
 A Python backend service that ingests custodian holdings reports, validates every row, stores them idempotently in PostgreSQL and serves them through a REST API. Bad rows are never silently dropped: each one is skipped with a line number and a reason.
 
-> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys are in place; async processing and webhooks are next (see [Roadmap](#roadmap)).
+> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys are in place, and Redis with an RQ worker is running; moving uploads onto the queue and webhooks are next (see [Roadmap](#roadmap)).
 
 ## Why
 
@@ -62,7 +62,9 @@ Compose starts the services in order:
 | `db`      | PostgreSQL; a healthcheck (`pg_isready`) marks it ready                                   |
 | `storage` | MinIO (S3-compatible object storage); console at http://127.0.0.1:9001                    |
 | `migrate` | Runs `alembic upgrade head` once the database is healthy, then exits                      |
+| `redis`   | Redis, the job queue broker; append-only persistence, `redis-cli ping` healthcheck       |
 | `api`     | FastAPI on port 8000; starts only after `migrate` exits successfully. Docs at `/docs`     |
+| `worker`  | RQ worker (`custody-report worker`) that processes jobs from the `uploads` queue          |
 
 Inside the Compose network the API reaches the database at `db:5432` and MinIO at `storage:9000`; `compose.yaml` overrides `DOC_DATABASE_URL` and `DOC_STORAGE_ENDPOINT` for the containers, so `.env` keeps the `localhost` values used when running on the host.
 
@@ -84,7 +86,7 @@ docker compose up -d --build
 ### Run the API on the host (development)
 
 ```bash
-docker compose up -d db storage
+docker compose up -d db storage redis
 uv run alembic upgrade head
 uv run uvicorn custody_report_service.api:app --reload
 ```
