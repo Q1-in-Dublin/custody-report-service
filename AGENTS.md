@@ -126,6 +126,7 @@ tests/integration real PostgreSQL, transaction rollback per test
 - Never commit `.env` or real credentials. `.env.example` holds placeholders only.
 - CI credentials come from GitHub Actions secrets.
 - Do not log or print secrets, connection URLs with passwords, or file contents.
+- Settings fields that hold secrets (passwords, secret keys, URLs with credentials) use `SecretStr`. Call `.get_secret_value()` only at the line that needs the real value.
 - The Docker image must not contain `.env` (see `.dockerignore`) and runs as a non-root user.
 
 ## Git and pull requests

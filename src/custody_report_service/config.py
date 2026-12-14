@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,10 +14,10 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
     data_path: Path = Path("data/sample_holdings.csv")
-    database_url: str
+    database_url: SecretStr
     storage_endpoint: str
     storage_access_key: str
-    storage_secret_key: str
+    storage_secret_key: SecretStr
     storage_bucket: str = "documents"
 
 

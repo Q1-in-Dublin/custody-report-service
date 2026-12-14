@@ -13,7 +13,7 @@ def get_s3_client():
         "s3",
         endpoint_url=settings.storage_endpoint,
         aws_access_key_id=settings.storage_access_key,
-        aws_secret_access_key=settings.storage_secret_key,
+        aws_secret_access_key=settings.storage_secret_key.get_secret_value(),
     )
 
 
