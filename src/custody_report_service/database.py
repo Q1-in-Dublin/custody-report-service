@@ -9,8 +9,10 @@ from custody_report_service.config import get_settings
 
 @lru_cache
 def get_engine() -> Engine:
-    url = get_settings().database_url.replace(
-        "postgresql://", "postgresql+psycopg://", 1
+    url = (
+        get_settings()
+        .database_url.get_secret_value()
+        .replace("postgresql://", "postgresql+psycopg://", 1)
     )
     return create_engine(url)
 
