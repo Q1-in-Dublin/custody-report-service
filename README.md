@@ -2,7 +2,7 @@
 
 A Python backend service that ingests custodian holdings reports, validates every row, stores them idempotently in PostgreSQL and serves them through a REST API. Bad rows are never silently dropped: each one is skipped with a line number and a reason.
 
-> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys are in place, and Redis with an RQ worker is running; moving uploads onto the queue and webhooks are next (see [Roadmap](#roadmap)).
+> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys are in place, and uploads are processed in the background by an RQ worker; retries and webhooks are next (see [Roadmap](#roadmap)).
 
 ## Why
 
@@ -18,13 +18,14 @@ This project generalises that problem: every row is validated, bad rows are skip
 - **Ground truth** — `truth.json` with per-custodian totals and the exact line numbers that must be skipped.
 - **Report writers** — Excel (one sheet per custodian plus a summary) and PDF (one section per custodian with totals).
 - **CLI** — `generate`, `report` and `create-key` commands.
-- **PostgreSQL load** — holdings are upserted in one transaction on `(custodian_id, isin, valuation_date)`. Loading the same file again changes nothing; a corrected file for the same date replaces the old values.
+- **PostgreSQL load** — holdings are upserted in one transaction on `(custodian_id, isin, valuation_date)`. Loading the same file again changes nothing; a corrected file for the same date updates the rows it contains, but rows missing from it are not removed yet (see [Known limitations](#known-limitations)).
 - **Database rules** — NOT NULL, CHECK and foreign-key constraints mirror the Python validation, custodians are normalised into their own table, and the whole schema is built by Alembic migrations from an empty database.
-- **REST API** — `POST /documents` uploads a holdings CSV; `GET /holdings` lists holdings with filters and pagination; `GET /holdings/{custodian_id}/{isin}/{valuation_date}` returns one. Errors share one format: `{"error": {"code", "message", "details"}}`.
+- **REST API** — `POST /documents` accepts a holdings CSV and returns `202 Accepted` with a job id and a `Location: /jobs/{id}` header; `GET /jobs/{id}` shows the job status (`pending`, `processing`, `done` or `failed`) and, once done, the rows loaded and every skipped line with its reason; `GET /holdings` lists holdings with filters and pagination; `GET /holdings/{custodian_id}/{isin}/{valuation_date}` returns one. Errors share one format: `{"error": {"code", "message", "details"}}`.
 - **Custodian layouts** — Pershing, Citi and BNY each send different column names, date formats and number formats (`1.500,00`, `20261130`). Formats are declared as data and normalised with pandas into one canonical schema; a round-trip test covers every format.
-- **Upload safety** — each file is identified by the SHA-256 of its content: re-uploading returns the original result (`200`), the same content under another custodian is a conflict (`409`), and concurrent uploads are resolved by a `UNIQUE` constraint. Empty files, wrong layouts and non-UTF-8 files return `422`; Excel's UTF-8 BOM is accepted.
+- **Upload safety** — each file is identified by the SHA-256 of its content: re-uploading returns the existing job (`200`) instead of creating a new one, the same content under another custodian is a conflict (`409`), and concurrent uploads of the same file are resolved by a `UNIQUE` constraint: the later request gets the existing job (covered by a test). Empty files, wrong layouts and non-UTF-8 files are rejected up front with `422`; Excel's UTF-8 BOM is accepted.
 - **API keys** — every `/holdings` and `/documents` request needs `Authorization: Bearer <key>`. Only the SHA-256 hash of a key is stored, keys can be revoked, and each key carries scopes (`holdings:read`, `documents:write`). A missing, unknown or revoked key returns `401` with `WWW-Authenticate: Bearer`; a valid key without the required scope returns `403`. Secret settings (database URL, storage secret key) are `SecretStr`, so printing or logging the settings never shows them.
 - **Object storage** — the original file is stored in S3-compatible storage (MinIO) at `uploads/<sha256>.csv` before parsing, so rejected files are kept for audit.
+- **Background jobs** — the API stores the file, records a `pending` job and commits before putting only the job id on a Redis queue. The worker claims a job with a conditional `UPDATE` (`pending` → `processing`), so a job is processed once even if it is delivered twice, then marks it `done` or `failed`. Failed jobs show only safe validation messages; internal errors are logged, not returned.
 - **Containers and CI** — `docker compose up` starts PostgreSQL, MinIO, a one-shot migration job and the API (multi-stage image, non-root user). GitHub Actions runs `ruff`, `alembic upgrade head` and all unit and integration tests on every pull request, and CodeRabbit adds an AI review before merge.
 
 An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pipeline on it, and checks that the totals and skipped lines match `truth.json` exactly. Integration tests run the full request path against PostgreSQL, each inside a transaction that is rolled back at the end.
@@ -123,14 +124,14 @@ docker compose exec db psql -U postgres -d docpipeline -c "UPDATE api_keys SET r
 ## Development
 
 ```bash
-uv run pytest          # 88 unit tests; 17 integration tests skipped without TEST_DATABASE_URL
+uv run pytest          # 88 unit tests; 22 integration tests skipped without TEST_DATABASE_URL
 uv run ruff check .
 uv run ruff format --check .
 ```
 
 ### Integration tests
 
-Integration tests run the full request path (router → service → repository → PostgreSQL) against a separate `docpipeline_test` database. Object storage is stubbed. They are skipped when `TEST_DATABASE_URL` is not set.
+Integration tests run the full request path (router → service → repository → PostgreSQL) against a separate `docpipeline_test` database. Object storage is stubbed, and the queue is replaced by an in-process fake that runs the job immediately, so a test can upload a file and then read the finished job. They are skipped when `TEST_DATABASE_URL` is not set.
 
 One-time setup:
 
@@ -145,6 +146,11 @@ Run:
 ```bash
 TEST_DATABASE_URL=$TEST_DB_URL pytest tests/integration -v
 ```
+
+## Known limitations
+
+- **Corrected files do not remove rows.** Re-uploading a corrected file for the same custodian and date updates the rows it contains, but a holding that was in the old file and is missing from the new one stays in the database. Replacing the whole snapshot in one transaction is planned after Module 4.
+- **No retries yet.** A job that fails stays `failed`, and a job whose enqueue failed stays `pending`; retries with backoff are the next step.
 
 ## Roadmap
 

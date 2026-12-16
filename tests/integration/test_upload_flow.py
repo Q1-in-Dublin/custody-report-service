@@ -1,5 +1,7 @@
 from decimal import Decimal
 
+from custody_report_service.repositories import jobs as jobs_repo
+
 CITI_CSV = (
     b"Security ID,Value Date,Qty,Unit Price,CCY\n"
     b'US0378331005,30/11/2026,"1.500,00","101,25",USD\n'
@@ -19,7 +21,15 @@ TWO_ROWS_CSV = (
 
 BNY_CSV = b"isin_code,as_of,shares,px,ccy\nUS0378331005,20261130,1500,101.25,USD\n"
 
-CITI_ID = 2  # 마이그레이션 seed 순서: Pershing=1, Citi=2, BNY=3
+CITI_ID = 2  # Migration seed order: Pershing=1, Citi=2, BNY=3
+
+
+def upload_and_wait(client, content, custodian="Citi", filename="f.csv"):
+    response = upload(client, content, custodian, filename)
+    assert response.status_code in (200, 202)
+    job = client.get(response.headers["Location"]).json()
+    assert job["status"] == "done", job
+    return response, job
 
 
 def upload(client, content, custodian="Citi", filename="f.csv"):
@@ -31,13 +41,10 @@ def upload(client, content, custodian="Citi", filename="f.csv"):
 
 
 def test_upload_then_list(client):
-    response = client.post(
-        "/documents",
-        params={"custodian": "Citi"},
-        files={"file": ("citi.csv", CITI_CSV, "text/csv")},
-    )
-    assert response.status_code == 201
-    assert response.json()["rows_loaded"] == 1
+    response, job = upload_and_wait(client, CITI_CSV, filename="citi.csv")
+
+    assert response.status_code == 202
+    assert job["result"]["rows_loaded"] == 1
 
     page = client.get("/holdings").json()
     assert page["total"] == 1
@@ -46,18 +53,11 @@ def test_upload_then_list(client):
 
 
 def test_reupload_same_custodian_returns_same_document(client):
-    first = client.post(
-        "/documents",
-        params={"custodian": "Citi"},
-        files={"file": ("citi.csv", CITI_CSV, "text/csv")},
-    )
-    second = client.post(
-        "/documents",
-        params={"custodian": "Citi"},
-        files={"file": ("citi_copy.csv", CITI_CSV, "text/csv")},
-    )
+    first, first_job = upload_and_wait(client, CITI_CSV, filename="citi.csv")
+    second, second_job = upload_and_wait(client, CITI_CSV, filename="citi_copy.csv")
+
     assert second.status_code == 200
-    assert second.json()["document_id"] == first.json()["document_id"]
+    assert second_job["id"] == first_job["id"]
 
 
 def test_reupload_other_custodian_returns_409(client):
@@ -77,32 +77,19 @@ def test_reupload_other_custodian_returns_409(client):
 
 
 def test_upload_with_bad_rows_reports_line_numbers(client):
-    response = client.post(
-        "/documents",
-        params={"custodian": "Citi"},
-        files={"file": ("mixed.csv", MIXED_CSV, "text/csv")},
-    )
+    response, job = upload_and_wait(client, MIXED_CSV, filename="mixed.csv")
 
-    body = response.json()
-    assert response.status_code == 201
-    assert body["rows_loaded"] == 1
-    assert body["rows_skipped"] == 2
-    assert [s["line"] for s in body["skipped"]] == [3, 4]
+    result = job["result"]
+    assert result["rows_loaded"] == 1
+    assert result["rows_skipped"] == 2
+    assert [s["line"] for s in result["skipped"]] == [3, 4]
 
 
 def test_same_rows_in_a_different_file_do_not_duplicate_holdings(client):
-    client.post(
-        "/documents",
-        params={"custodian": "Citi"},
-        files={"file": ("a.csv", CITI_CSV, "text/csv")},
-    )
-    second = client.post(
-        "/documents",
-        params={"custodian": "Citi"},
-        files={"file": ("b.csv", CITI_CSV + b"\n", "text/csv")},
-    )
+    upload_and_wait(client, CITI_CSV, filename="a.csv")
+    second, second_job = upload_and_wait(client, CITI_CSV + b"\n", filename="b.csv")
 
-    assert second.status_code == 201
+    assert second.status_code == 202
     assert client.get("/holdings").json()["total"] == 1
 
 
@@ -146,7 +133,26 @@ def test_wrong_layout_returns_422_with_missing_columns(client):
 
 
 def test_bom_prefixed_file_is_accepted(client):
-    response = upload(client, b"\xef\xbb\xbf" + CITI_CSV)
+    response, job = upload_and_wait(client, b"\xef\xbb\xbf" + CITI_CSV)
 
-    assert response.status_code == 201
-    assert response.json()["rows_loaded"] == 1
+    assert job["result"]["rows_loaded"] == 1
+
+
+def test_concurrent_upload_of_same_file_returns_existing_job(client, monkeypatch):
+    _, first_job = upload_and_wait(client, CITI_CSV, filename="citi.csv")
+    real_lookup = jobs_repo.get_job_by_sha256
+    calls = []
+
+    def lookup_misses_once(session, sha256):
+        calls.append(sha256)
+        if len(calls) == 1:
+            return None
+        return real_lookup(session, sha256)
+
+    monkeypatch.setattr(jobs_repo, "get_job_by_sha256", lookup_misses_once)
+
+    response = upload(client, CITI_CSV, filename="citi_again.csv")
+
+    assert response.status_code == 200
+    assert response.json()["job_id"] == first_job["id"]
+    assert len(calls) == 2

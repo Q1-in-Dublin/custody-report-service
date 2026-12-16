@@ -10,6 +10,7 @@ from custody_report_service.api import app
 from custody_report_service.auth import generate_api_key, hash_api_key
 from custody_report_service.database import get_session
 from custody_report_service.repositories import api_keys as api_keys_repo
+from custody_report_service.services import uploads as uploads_service
 
 TEST_DB_URL = os.environ.get("TEST_DATABASE_URL")
 
@@ -22,7 +23,9 @@ def engine():
     eng = create_engine(url)
 
     with eng.begin() as conn:
-        conn.execute(text("TRUNCATE holdings, documents, api_keys RESTART IDENTITY"))
+        conn.execute(
+            text("TRUNCATE holdings, documents, api_keys, jobs RESTART IDENTITY")
+        )
 
     yield eng
     eng.dispose()
@@ -64,6 +67,17 @@ def client(connection, issue_key, monkeypatch):
     monkeypatch.setattr(
         storage, "put_object", lambda key, data: stored.update({key: data})
     )
+    monkeypatch.setattr(storage, "get_object", lambda key: stored[key])
+
+    class InlineQueue:
+        def enqueue(self, func_path, job_id):
+            with Session(
+                bind=connection,
+                join_transaction_mode="create_savepoint",
+            ) as s:
+                uploads_service.process_upload(s, job_id)
+
+    monkeypatch.setattr(uploads_service, "get_queue", lambda: InlineQueue())
 
     raw_key = issue_key(["holdings:read", "documents:write"])
     yield TestClient(app, headers={"Authorization": f"Bearer {raw_key}"})

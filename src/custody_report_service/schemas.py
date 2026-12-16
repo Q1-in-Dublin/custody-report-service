@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from pydantic import BaseModel
@@ -32,3 +32,27 @@ class UploadResult(BaseModel):
     rows_loaded: int
     rows_skipped: int
     skipped: list[SkippedRow]
+
+
+class JobAccepted(BaseModel):
+    job_id: int
+    status: str
+
+
+class JobResult(BaseModel):
+    rows_loaded: int
+    rows_skipped: int
+    skipped: list[SkippedRow]
+
+
+class JobOut(BaseModel):
+    id: int
+    status: str
+    custodian: str
+    filename: str
+    document_id: int | None
+    error: str | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None
+    result: JobResult | None = None

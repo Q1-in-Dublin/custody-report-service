@@ -9,6 +9,7 @@ from custody_report_service.errors import (
     InvalidFileFormatError,
 )
 from custody_report_service.services import holdings as holdings_service
+from custody_report_service.services import uploads as uploads_service
 
 client = TestClient(app)
 
@@ -61,46 +62,35 @@ def test_upload_rejects_non_csv():
     assert response.status_code == 415
 
 
-def test_upload_returns_summary(monkeypatch):
+def test_upload_returns_202_with_location(monkeypatch):
     captured = {}
 
-    def fake_upload(session, custodian, filename, data):
+    def fake_accept(session, custodian, filename, data):
         captured["custodian"] = custodian
         captured["filename"] = filename
         captured["data"] = data
-        return {
-            "document_id": 1,
-            "custodian": "Citi",
-            "rows_loaded": 1,
-            "rows_skipped": 0,
-            "skipped": [],
-        }, True
+        return {"job_id": 1, "status": "pending"}, True
 
-    monkeypatch.setattr(holdings_service, "upload_holdings_csv", fake_upload)
+    monkeypatch.setattr(uploads_service, "accept_upload", fake_accept)
 
     response = client.post(
         "/documents",
         params={"custodian": "Citi"},
         files={"file": ("h.csv", b"custodian,isin\n", "text/csv")},
     )
-    assert response.status_code == 201
-    assert response.json()["rows_loaded"] == 1
+    assert response.status_code == 202
+    assert response.headers["Location"] == "/jobs/1"
+    assert response.json() == {"job_id": 1, "status": "pending"}
     assert captured["custodian"] == "Citi"
     assert captured["filename"] == "h.csv"
     assert captured["data"] == b"custodian,isin\n"
 
 
 def test_duplicate_upload_returns_200(monkeypatch):
-    def fake_upload(session, custodian, filename, data):
-        return {
-            "document_id": 1,
-            "custodian": "Citi",
-            "rows_loaded": 1,
-            "rows_skipped": 0,
-            "skipped": [],
-        }, False
+    def fake_accept(session, custodian, filename, data):
+        return {"job_id": 1, "status": "done"}, False
 
-    monkeypatch.setattr(holdings_service, "upload_holdings_csv", fake_upload)
+    monkeypatch.setattr(uploads_service, "accept_upload", fake_accept)
 
     response = client.post(
         "/documents",
@@ -108,6 +98,7 @@ def test_duplicate_upload_returns_200(monkeypatch):
         files={"file": ("h.csv", b"custodian,isin\n", "text/csv")},
     )
     assert response.status_code == 200
+    assert response.headers["Location"] == "/jobs/1"
 
 
 def test_upload_unknown_custodian_returns_422():
@@ -121,10 +112,10 @@ def test_upload_unknown_custodian_returns_422():
 
 
 def test_upload_invalid_file_return_422(monkeypatch):
-    def fake_upload(session, custodian, filename, data):
+    def fake_accept(session, custodian, filename, data):
         raise InvalidFileFormatError("Citi file is missing column: ['CCY]")
 
-    monkeypatch.setattr(holdings_service, "upload_holdings_csv", fake_upload)
+    monkeypatch.setattr(uploads_service, "accept_upload", fake_accept)
 
     response = client.post(
         "/documents",
@@ -137,12 +128,12 @@ def test_upload_invalid_file_return_422(monkeypatch):
 
 
 def test_upload_conflicting_custodian_returns_409(monkeypatch):
-    def fake_upload(session, custodian, filename, data):
+    def fake_accept(session, custodian, filename, data):
         raise DocumentConflictError(
             "This file was already processed as 'Citi', not 'BNY'"
         )
 
-    monkeypatch.setattr(holdings_service, "upload_holdings_csv", fake_upload)
+    monkeypatch.setattr(uploads_service, "accept_upload", fake_accept)
     response = client.post(
         "/documents",
         params={"custodian": "BNY"},

@@ -15,7 +15,7 @@ from custody_report_service.errors import (
     UnknownCustodianError,
     UnsupportedFileError,
 )
-from custody_report_service.routers import documents, holdings
+from custody_report_service.routers import documents, holdings, jobs
 from custody_report_service.storage import ensure_bucket
 
 logger = logging.getLogger(__name__)
@@ -30,6 +30,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="custody-report-service", lifespan=lifespan)
 app.include_router(holdings.router)
 app.include_router(documents.router)
+app.include_router(jobs.router)
 
 
 def error_body(code: str, message: str, details: list | None = None) -> dict:
