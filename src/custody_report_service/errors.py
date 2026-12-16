@@ -40,3 +40,7 @@ class PermissionDeniedError(Exception):
     """Valid key without the required scope. Mapped to HTTP 403."""
 
     code = "insufficient_scope"
+
+
+class JobNotFoundError(NotFoundError):
+    code = "job_not_found"

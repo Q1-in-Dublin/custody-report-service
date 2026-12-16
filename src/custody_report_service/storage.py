@@ -32,3 +32,9 @@ def ensure_bucket() -> None:
 def put_object(key: str, data: bytes) -> None:
     settings = get_settings()
     get_s3_client().put_object(Bucket=settings.storage_bucket, Key=key, Body=data)
+
+
+def get_object(key: str) -> bytes:
+    settings = get_settings()
+    response = get_s3_client().get_object(Bucket=settings.storage_bucket, Key=key)
+    return response["Body"].read()
