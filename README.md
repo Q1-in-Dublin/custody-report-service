@@ -150,7 +150,10 @@ TEST_DATABASE_URL=$TEST_DB_URL pytest tests/integration -v
 ## Known limitations
 
 - **Corrected files do not remove rows.** Re-uploading a corrected file for the same custodian and date updates the rows it contains, but a holding that was in the old file and is missing from the new one stays in the database. Replacing the whole snapshot in one transaction is planned after Module 4.
-- **No retries yet.** A job that fails stays `failed`, and a job whose enqueue failed stays `pending`; retries with backoff are the next step.
+- **No retries or recovery yet.** A job that fails stays `failed`. A job can also get stuck: it stays `pending` if its queue entry is lost (enqueue failed, or Redis lost its data), and stays `processing` if the worker dies mid-job. The next step adds retries with backoff, a lease so abandoned jobs can be claimed again, and a sweep that re-enqueues stuck jobs from PostgreSQL.
+- **Job status is not scoped to the caller.** Any key with `documents:write` can read any job by its id, including its filename and skipped-row details. Jobs will record the key that created them, and `GET /jobs/{id}` will return `404` to other keys, together with per-key idempotency.
+- **Processing order is not enforced across jobs.** With more than one worker, an original file can finish after its correction and overwrite the corrected values. Recording which upload each holding came from, and only letting newer uploads overwrite it, is planned with the snapshot replacement above.
+- **Files uploaded before the jobs table have no job row.** Re-uploading one of them is treated as new work and fails in the worker on the documents hash. A data migration will create `done` jobs for existing documents.
 
 ## Roadmap
 
