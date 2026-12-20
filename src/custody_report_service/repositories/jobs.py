@@ -16,22 +16,18 @@ GET_JOB = text("""
     WHERE j.id = :id
 """)
 
-CLAIM_JOB = text("""
-    UPDATE jobs
-    SET status = 'processing', started_at = now()
-    WHERE id = :id AND status = 'pending'
-""")
-
 COMPLETE_JOB = text("""
     UPDATE jobs
-    SET status = 'done', document_id=:document_id, finished_at = now()
-    WHERE id = :id AND status = 'processing'
+    SET status = 'done', document_id = :document_id, finished_at = now(),
+        lease_expires_at = NULL
+    WHERE id = :id AND status = 'processing' AND attempts = :attempt
 """)
 
 FAIL_JOB = text("""
     UPDATE jobs
-    SET status = 'failed', error = :error, finished_at=now()
-    WHERE id = :id AND status = 'processing'
+    SET status = 'failed', error = :error, finished_at = now(),
+        lease_expires_at = NULL
+    WHERE id = :id AND status = 'processing' AND attempts = :attempt
 """)
 
 GET_JOB_BY_SHA256 = text("""
@@ -39,6 +35,20 @@ GET_JOB_BY_SHA256 = text("""
            document_id, error, created_at, started_at, finished_at
     FROM jobs
     WHERE sha256 = :sha256
+""")
+
+CLAIM_JOB = text("""
+    UPDATE jobs
+    SET status = 'processing',
+    started_at = now(),
+    attempts = attempts + 1,
+    lease_expires_at = now() + make_interval(secs=> :lease_seconds)
+    WHERE id = :id
+        AND (
+            status = 'pending'
+            OR (status = 'processing' AND lease_expires_at < now())
+        )
+    RETURNING attempts
 """)
 
 
@@ -51,18 +61,29 @@ def get_job(session: Session, job_id: int) -> dict | None:
     return dict(row) if row else None
 
 
-def claim_job(session: Session, job_id: int) -> bool:
-    result = session.execute(CLAIM_JOB, {"id": job_id})
+def claim_job(session: Session, job_id: int, lease_seconds: int) -> int | None:
+    row = session.execute(
+        CLAIM_JOB, {"id": job_id, "lease_seconds": lease_seconds}
+    ).first()
+    return row[0] if row else None
+
+
+def complete_job(
+    session: Session,
+    job_id: int,
+    attempt: int,
+    document_id: int,
+) -> bool:
+    result = session.execute(
+        COMPLETE_JOB, {"id": job_id, "attempt": attempt, "document_id": document_id}
+    )
     return result.rowcount == 1
 
 
-def complete_job(session: Session, job_id: int, document_id: int) -> bool:
-    result = session.execute(COMPLETE_JOB, {"id": job_id, "document_id": document_id})
-    return result.rowcount == 1
-
-
-def fail_job(session: Session, job_id: int, error: str) -> bool:
-    result = session.execute(FAIL_JOB, {"id": job_id, "error": error})
+def fail_job(session: Session, job_id: int, attempt: int, error: str) -> bool:
+    result = session.execute(
+        FAIL_JOB, {"id": job_id, "attempt": attempt, "error": error}
+    )
     return result.rowcount == 1
 
 

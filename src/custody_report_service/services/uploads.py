@@ -1,5 +1,6 @@
 import hashlib
 import logging
+import time
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,6 +20,7 @@ from custody_report_service.repositories import jobs as jobs_repo
 from custody_report_service.services.holdings import parse_rows, upsert_holdings
 
 logger = logging.getLogger(__name__)
+LEASE_SECONDS = 300
 
 
 def accept_upload(
@@ -74,21 +76,43 @@ def _existing_job(job: dict, custodian: str) -> tuple[dict, bool]:
 
 
 def process_upload(session: Session, job_id: int) -> None:
-    if not jobs_repo.claim_job(session, job_id):
+    attempt = jobs_repo.claim_job(session, job_id, LEASE_SECONDS)
+    if attempt is None:
         logger.info("job %s already claimed or finished, skipping", job_id)
         return
     session.commit()
+    logger.info("job %s attempt %s claimed", job_id, attempt)
 
+    started = time.perf_counter()
     job = jobs_repo.get_job(session, job_id)
 
     try:
         document_id = _load_job(session, job)
-        jobs_repo.complete_job(session, job_id, document_id)
+        if not jobs_repo.complete_job(session, job_id, attempt, document_id):
+            session.rollback()
+            logger.warning(
+                "job %s attempt %s lost its lease after %.2fs, discarding results",
+                job_id,
+                attempt,
+                time.perf_counter() - started,
+            )
+            return
         session.commit()
+        logger.info(
+            "job %s attempt %s done in %.2fs",
+            job_id,
+            attempt,
+            time.perf_counter() - started,
+        )
     except Exception as exc:
         session.rollback()
-        logger.exception("job %s failed", job_id)
-        jobs_repo.fail_job(session, job_id, _public_error(exc))
+        logger.exception(
+            "job %s attempt %s failed after %.2fs",
+            job_id,
+            attempt,
+            time.perf_counter() - started,
+        )
+        jobs_repo.fail_job(session, job_id, attempt, _public_error(exc))
         session.commit()
 
 

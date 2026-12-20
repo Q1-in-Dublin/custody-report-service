@@ -25,7 +25,7 @@ This project generalises that problem: every row is validated, bad rows are skip
 - **Upload safety** — each file is identified by the SHA-256 of its content: re-uploading returns the existing job (`200`) instead of creating a new one, the same content under another custodian is a conflict (`409`), and concurrent uploads of the same file are resolved by a `UNIQUE` constraint: the later request gets the existing job (covered by a test). Empty files, wrong layouts and non-UTF-8 files are rejected up front with `422`; Excel's UTF-8 BOM is accepted.
 - **API keys** — every `/holdings` and `/documents` request needs `Authorization: Bearer <key>`. Only the SHA-256 hash of a key is stored, keys can be revoked, and each key carries scopes (`holdings:read`, `documents:write`). A missing, unknown or revoked key returns `401` with `WWW-Authenticate: Bearer`; a valid key without the required scope returns `403`. Secret settings (database URL, storage secret key) are `SecretStr`, so printing or logging the settings never shows them.
 - **Object storage** — the original file is stored in S3-compatible storage (MinIO) at `uploads/<sha256>.csv` before parsing, so rejected files are kept for audit.
-- **Background jobs** — the API stores the file, records a `pending` job and commits before putting only the job id on a Redis queue. The worker claims a job with a conditional `UPDATE` (`pending` → `processing`), so a job is processed once even if it is delivered twice, then marks it `done` or `failed`. Failed jobs show only safe validation messages; internal errors are logged, not returned.
+- **Background jobs** — the API stores the file, records a `pending` job and commits before putting only the job id on a Redis queue. The worker claims a job with a conditional `UPDATE` (`pending` → `processing`), so a job is processed once even if it is delivered twice, then marks it `done` or `failed`. Each claim takes a lease and increments an attempt number; completing or failing a job requires the same attempt number, so a worker that lost its lease discards its results instead of overwriting the new owner's. Failed jobs show only safe validation messages; internal errors are logged, not returned.
 - **Containers and CI** — `docker compose up` starts PostgreSQL, MinIO, a one-shot migration job and the API (multi-stage image, non-root user). GitHub Actions runs `ruff`, `alembic upgrade head` and all unit and integration tests on every pull request, and CodeRabbit adds an AI review before merge.
 
 An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pipeline on it, and checks that the totals and skipped lines match `truth.json` exactly. Integration tests run the full request path against PostgreSQL, each inside a transaction that is rolled back at the end.
@@ -124,7 +124,7 @@ docker compose exec db psql -U postgres -d docpipeline -c "UPDATE api_keys SET r
 ## Development
 
 ```bash
-uv run pytest          # 88 unit tests; 22 integration tests skipped without TEST_DATABASE_URL
+uv run pytest          # 88 unit tests; 25 integration tests skipped without TEST_DATABASE_URL
 uv run ruff check .
 uv run ruff format --check .
 ```
@@ -150,7 +150,7 @@ TEST_DATABASE_URL=$TEST_DB_URL pytest tests/integration -v
 ## Known limitations
 
 - **Corrected files do not remove rows.** Re-uploading a corrected file for the same custodian and date updates the rows it contains, but a holding that was in the old file and is missing from the new one stays in the database. Replacing the whole snapshot in one transaction is planned after Module 4.
-- **No retries or recovery yet.** A job that fails stays `failed`. A job can also get stuck: it stays `pending` if its queue entry is lost (enqueue failed, or Redis lost its data), and stays `processing` if the worker dies mid-job. The next step adds retries with backoff, a lease so abandoned jobs can be claimed again, and a sweep that re-enqueues stuck jobs from PostgreSQL.
+- **No retries or automatic recovery yet.** A job that fails stays `failed`. A job stays `pending` if its queue entry is lost (enqueue failed, or Redis lost the entry before a worker picked it up). If a worker dies mid-job, the job stays `processing` until its lease (5 minutes) expires; after that another worker may claim it, and an attempt number stops the old worker from completing it, but nothing re-enqueues it yet. The next step adds retries with backoff and a sweep that re-enqueues stuck jobs from PostgreSQL.
 - **Job status is not scoped to the caller.** Any key with `documents:write` can read any job by its id, including its filename and skipped-row details. Jobs will record the key that created them, and `GET /jobs/{id}` will return `404` to other keys, together with per-key idempotency.
 - **Processing order is not enforced across jobs.** With more than one worker, an original file can finish after its correction and overwrite the corrected values. Recording which upload each holding came from, and only letting newer uploads overwrite it, is planned with the snapshot replacement above.
 - **Files uploaded before the jobs table have no job row.** Re-uploading one of them is treated as new work and fails in the worker on the documents hash. A data migration will create `done` jobs for existing documents.
