@@ -26,7 +26,7 @@ This project generalises that problem: every row is validated, bad rows are skip
 - **API keys** — every `/holdings` and `/documents` request needs `Authorization: Bearer <key>`. Only the SHA-256 hash of a key is stored, keys can be revoked, and each key carries scopes (`holdings:read`, `documents:write`). A missing, unknown or revoked key returns `401` with `WWW-Authenticate: Bearer`; a valid key without the required scope returns `403`. Secret settings (database URL, storage secret key) are `SecretStr`, so printing or logging the settings never shows them.
 - **Object storage** — the original file is stored in S3-compatible storage (MinIO) at `uploads/<sha256>.csv` before parsing, so rejected files are kept for audit.
 - **Background jobs** — the API stores the file, records a `pending` job and commits before putting only the job id on a Redis queue. The worker claims a job with a conditional `UPDATE` (`pending` → `processing`), so a job is processed once even if it is delivered twice, then marks it `done` or `failed`. Each claim takes a lease and increments an attempt number; completing or failing a job requires the same attempt number, so a worker that lost its lease discards its results instead of overwriting the new owner's. Failed jobs show only safe validation messages; internal errors are logged, not returned.
-- **Containers and CI** — `docker compose up` starts PostgreSQL, MinIO, a one-shot migration job and the API (multi-stage image, non-root user). GitHub Actions runs `ruff`, `alembic upgrade head` and all unit and integration tests on every pull request, and CodeRabbit adds an AI review before merge.
+- **Containers and CI** — `docker compose up` starts PostgreSQL, MinIO, a one-shot migration job and the API (multi-stage image, non-root user). GitHub Actions runs `ruff`, `alembic upgrade head` and all unit and integration tests on every pull request, and CodeRabbit adds an AI review before merge. Locally, pre-commit hooks run `ruff` and a `gitleaks` secret scan before every commit.
 
 An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pipeline on it, and checks that the totals and skipped lines match `truth.json` exactly. Integration tests run the full request path against PostgreSQL, each inside a transaction that is rolled back at the end.
 
@@ -124,7 +124,7 @@ docker compose exec db psql -U postgres -d docpipeline -c "UPDATE api_keys SET r
 ## Development
 
 ```bash
-uv run pre-commit install   # once per clone: runs ruff check --fix and ruff format on every commit
+uv run pre-commit install   # once per clone: runs ruff check --fix, ruff format and gitleaks on every commit
 uv run pytest          # 88 unit tests; 25 integration tests skipped without TEST_DATABASE_URL
 uv run ruff check .
 uv run ruff format --check .
