@@ -1,4 +1,5 @@
 import pytest
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from custody_report_service.repositories import jobs as jobs_repo
@@ -9,6 +10,8 @@ JOB = {
     "filename": "citi.csv",
     "storage_key": "uploads/" + "a" * 64 + ".csv",
 }
+
+LEASE = 300
 
 
 @pytest.fixture
@@ -29,23 +32,57 @@ def test_new_job_starts_pending(session):
 def test_pending_job_can_be_claimed_once(session):
     job_id = jobs_repo.insert_job(session, JOB)
 
-    assert jobs_repo.claim_job(session, job_id) is True
-    assert jobs_repo.claim_job(session, job_id) is False
+    assert jobs_repo.claim_job(session, job_id, LEASE) == 1
+    assert jobs_repo.claim_job(session, job_id, LEASE) is None
     assert jobs_repo.get_job(session, job_id)["status"] == "processing"
+
+
+def test_expired_lease_can_be_claimed_again(session):
+    job_id = jobs_repo.insert_job(session, JOB)
+    jobs_repo.claim_job(session, job_id, LEASE)
+
+    assert jobs_repo.claim_job(session, job_id, LEASE) is None
+    expire_lease(session, job_id)
+    assert jobs_repo.claim_job(session, job_id, LEASE) == 2
+
+
+def test_stale_worker_cannot_complete_after_reclaim(session):
+    job_id = jobs_repo.insert_job(session, JOB)
+    old_attempt = jobs_repo.claim_job(session, job_id, LEASE)
+    expire_lease(session, job_id)
+    new_attempt = jobs_repo.claim_job(session, job_id, LEASE)
+
+    assert (
+        jobs_repo.complete_job(session, job_id, old_attempt, document_id=None) is False
+    )
+    assert (
+        jobs_repo.complete_job(session, job_id, new_attempt, document_id=None) is True
+    )
 
 
 def test_done_job_cannot_go_back(session):
     job_id = jobs_repo.insert_job(session, JOB)
-    jobs_repo.claim_job(session, job_id)
-    jobs_repo.complete_job(session, job_id, document_id=None)
+    attempt = jobs_repo.claim_job(session, job_id, LEASE)
+    jobs_repo.complete_job(session, job_id, attempt, document_id=None)
 
-    assert jobs_repo.claim_job(session, job_id) is False
-    assert jobs_repo.fail_job(session, job_id, "late failure") is False
+    assert jobs_repo.claim_job(session, job_id, LEASE) is None
+    assert jobs_repo.fail_job(session, job_id, attempt, "late failure") is False
     assert jobs_repo.get_job(session, job_id)["status"] == "done"
 
 
 def test_pending_job_cannot_complete_without_claim(session):
     job_id = jobs_repo.insert_job(session, JOB)
 
-    assert jobs_repo.complete_job(session, job_id, document_id=None) is False
+    assert jobs_repo.complete_job(session, job_id, 0, document_id=None) is False
     assert jobs_repo.get_job(session, job_id)["status"] == "pending"
+
+
+def expire_lease(session, job_id):
+    session.execute(
+        text("""
+            UPDATE jobs
+            SET lease_expires_at = now() - interval '1 second'
+            WHERE id = :id
+        """),
+        {"id": job_id},
+    )
