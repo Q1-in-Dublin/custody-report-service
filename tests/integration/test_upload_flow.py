@@ -157,10 +157,9 @@ def test_concurrent_upload_of_same_file_returns_existing_job(client, monkeypatch
     assert response.json()["job_id"] == first_job["id"]
     assert len(calls) == 2
 
+
 def test_worker_that_lost_its_lease_discards_its_results(client, monkeypatch):
-    monkeypatch.setattr(
-        jobs_repo, "complete_job", lambda *args, **kwargs: False
-    )
+    monkeypatch.setattr(jobs_repo, "complete_job", lambda *args, **kwargs: False)
 
     response = upload(client, CITI_CSV, filename="citi.csv")
     job = client.get(response.headers["Location"]).json()
