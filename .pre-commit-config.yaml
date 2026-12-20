@@ -11,3 +11,7 @@ repos:
             entry: uv run ruff format
             language: system
             types: [python]
+    - repo: https://github.com/gitleaks/gitleaks
+      rev: v8.30.0
+      hooks:
+          - id: gitleaks
