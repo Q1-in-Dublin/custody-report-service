@@ -124,6 +124,7 @@ docker compose exec db psql -U postgres -d docpipeline -c "UPDATE api_keys SET r
 ## Development
 
 ```bash
+uv run pre-commit install   # once per clone: runs ruff check --fix and ruff format on every commit
 uv run pytest          # 88 unit tests; 25 integration tests skipped without TEST_DATABASE_URL
 uv run ruff check .
 uv run ruff format --check .
