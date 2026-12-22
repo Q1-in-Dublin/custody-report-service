@@ -1,9 +1,11 @@
+import hashlib
 from decimal import Decimal
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from custody_report_service import storage
+from custody_report_service.repositories import idempotency as idempotency_repo
 from custody_report_service.repositories import jobs as jobs_repo
 from custody_report_service.services import uploads as uploads_service
 
@@ -220,3 +222,60 @@ def test_sweep_retries_a_due_job(client, connection, monkeypatch):
     assert swept == 1
     assert job["status"] == "done"
     assert job["result"]["rows_loaded"] == 1
+
+
+def post_csv(client, content, filename="a.csv", headers=None):
+    return client.post(
+        "/documents",
+        params={"custodian": "Citi"},
+        files={"file": (filename, content, "text/csv")},
+        headers=headers,
+    )
+
+
+def test_same_idempotency_key_replays_the_first_response(client):
+    headers = {"Idempotency-Key": "upload-1"}
+    first = post_csv(client, CITI_CSV, headers=headers)
+    second = post_csv(client, CITI_CSV, headers=headers)
+
+    assert second.status_code == 202
+    assert second.json() == first.json()
+
+
+def test_reusing_a_key_for_a_different_file_returns_422(client):
+    headers = {"Idempotency-Key": "upload-1"}
+    post_csv(client, CITI_CSV, headers=headers)
+    response = post_csv(client, TWO_ROWS_CSV, filename="b.csv", headers=headers)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "idempotency_key_mismatch"
+
+
+def test_key_still_in_progress_returns_409(client, connection):
+    api_key_id = connection.execute(text("SELECT id FROM api_keys")).scalar_one()
+    file_hash = hashlib.sha256(CITI_CSV).hexdigest()
+    request_hash = hashlib.sha256(f"Citi:{file_hash}".encode()).hexdigest()
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        idempotency_repo.claim_key(s, api_key_id, "upload-1", request_hash)
+        s.commit()
+
+    response = post_csv(client, CITI_CSV, headers={"Idempotency-Key": "upload-1"})
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "idempotency_key_in_use"
+
+
+def test_another_key_uploading_the_same_file_shares_the_job(client, issue_key):
+    other = {"Authorization": f"Bearer {issue_key(['documents:write'])}"}
+    first = post_csv(client, CITI_CSV)
+    second = post_csv(client, CITI_CSV, headers=other)
+
+    assert second.json()["job_id"] == first.json()["job_id"]
+    assert client.get(second.headers["Location"], headers=other).status_code == 200
+
+
+def test_another_key_cannot_read_a_job_it_did_not_upload(client, issue_key):
+    other = {"Authorization": f"Bearer {issue_key(['documents:write'])}"}
+    response = post_csv(client, CITI_CSV)
+
+    assert client.get(response.headers["Location"], headers=other).status_code == 404

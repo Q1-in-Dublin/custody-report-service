@@ -44,3 +44,15 @@ class PermissionDeniedError(Exception):
 
 class JobNotFoundError(NotFoundError):
     code = "job_not_found"
+
+
+class IdempotencyKeyMismatchError(Exception):
+    """The Idempotency-Key was already used for a different request. Mapped to 422."""
+
+    code = "idempotency_key_mismatch"
+
+
+class IdempotencyKeyInUseError(Exception):
+    """A request with this Idempotency-Key is still being processed. Mapped to 409."""
+
+    code = "idempotency_key_in_use"

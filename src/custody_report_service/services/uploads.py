@@ -1,4 +1,5 @@
 import hashlib
+import json
 import logging
 import time
 
@@ -8,6 +9,8 @@ from sqlalchemy.orm import Session
 from custody_report_service import storage
 from custody_report_service.errors import (
     DocumentConflictError,
+    IdempotencyKeyInUseError,
+    IdempotencyKeyMismatchError,
     InvalidFileFormatError,
     JobNotFoundError,
     UnknownCustodianError,
@@ -16,6 +19,7 @@ from custody_report_service.formats import FORMATS
 from custody_report_service.normalize import normalize
 from custody_report_service.queue import get_queue
 from custody_report_service.repositories import documents as documents_repo
+from custody_report_service.repositories import idempotency as idempotency_repo
 from custody_report_service.repositories import jobs as jobs_repo
 from custody_report_service.services.holdings import parse_rows, upsert_holdings
 
@@ -29,9 +33,8 @@ SWEEP_BATCH = 100
 
 
 def accept_upload(
-    session: Session, custodian: str, filename: str, data: bytes
+    session: Session, api_key_id: int, custodian: str, filename: str, data: bytes
 ) -> tuple[dict, bool]:
-
     fmt = FORMATS.get(custodian)
     if fmt is None:
         raise UnknownCustodianError(
@@ -42,7 +45,7 @@ def accept_upload(
     existing = jobs_repo.get_job_by_sha256(session, sha256)
 
     if existing:
-        return _existing_job(existing, custodian)
+        return _existing_job(session, existing, custodian, api_key_id)
     key = f"uploads/{sha256}.csv"
     storage.put_object(key, data)
 
@@ -61,22 +64,27 @@ def accept_upload(
                 "storage_key": key,
             },
         )
+        jobs_repo.grant_access(session, job_id, api_key_id)
         session.commit()
     except IntegrityError:
         session.rollback()
         existing = jobs_repo.get_job_by_sha256(session, sha256)
-        return _existing_job(existing, custodian)
+        return _existing_job(session, existing, custodian, api_key_id)
 
     get_queue().enqueue("custody_report_service.tasks.process_upload_job", job_id)
     return {"job_id": job_id, "status": "pending"}, True
 
 
-def _existing_job(job: dict, custodian: str) -> tuple[dict, bool]:
+def _existing_job(
+    session: Session, job: dict, custodian: str, api_key_id: int
+) -> tuple[dict, bool]:
     if job["custodian"] != custodian:
         raise DocumentConflictError(
             f"This file was already processed as {job['custodian']!r}, "
             f"not {custodian!r}"
         )
+    jobs_repo.grant_access(session, job["id"], api_key_id)
+    session.commit()
     return {"job_id": job["id"], "status": job["status"]}, False
 
 
@@ -179,11 +187,11 @@ def sweep_stuck_jobs(session: Session) -> int:
     return len(job_ids)
 
 
-def get_job(session: Session, job_id: int) -> dict:
+def get_job(session: Session, job_id: int, api_key_id: int) -> dict:  # ← 바뀜
     job = jobs_repo.get_job(session, job_id)
-    if job is None:
+    if job is None or not jobs_repo.has_access(session, job_id, api_key_id):  # ← 바뀜
         raise JobNotFoundError(f"job {job_id} not found")
-    rows_loaded = job.pop("rows_loaded")
+    rows_loaded = job.pop("rows_loaded")  # ← 여기부터 그대로
     rows_skipped = job.pop("rows_skipped")
     skipped = job.pop("skipped")
 
@@ -194,3 +202,44 @@ def get_job(session: Session, job_id: int) -> dict:
             "skipped": skipped,
         }
     return job
+
+
+def upload_with_idempotency(
+    session: Session,
+    api_key_id: int,
+    custodian: str,
+    filename: str,
+    data: bytes,
+    idempotency_key: str | None,
+) -> tuple[dict, int]:
+    if idempotency_key is None:
+        body, _ = accept_upload(session, api_key_id, custodian, filename, data)
+        return body, _status_code(body)
+    file_hash = hashlib.sha256(data).hexdigest()
+    request_hash = hashlib.sha256(f"{custodian}:{file_hash}".encode()).hexdigest()
+    claimed = idempotency_repo.claim_key(
+        session, api_key_id, idempotency_key, request_hash
+    )
+    if not claimed:
+        saved = idempotency_repo.get_key(session, api_key_id, idempotency_key)
+        if saved["request_hash"] != request_hash:
+            raise IdempotencyKeyMismatchError(
+                "This Idempotency-Key was already used for a different request"
+            )
+        if saved["response_status"] is None:
+            raise IdempotencyKeyInUseError(
+                "A request with this Idempotency-Key is still in progress"
+            )
+        return saved["response_body"], saved["response_status"]
+
+    body, _ = accept_upload(session, api_key_id, custodian, filename, data)
+    status = _status_code(body)
+    idempotency_repo.save_response(
+        session, api_key_id, idempotency_key, status, json.dumps(body)
+    )
+    session.commit()
+    return body, status
+
+
+def _status_code(body: dict) -> int:
+    return 200 if body["status"] in ("done", "failed") else 202
