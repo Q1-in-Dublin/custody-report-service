@@ -71,6 +71,17 @@ RETRY_JOB = text("""
     WHERE id = :id AND status = 'processing' AND attempts = :attempt
 """)
 
+GRANT_ACCESS = text("""
+    INSERT INTO job_access (job_id, api_key_id)
+    VALUES (:job_id, :api_key_id)
+    ON CONFLICT DO NOTHING
+""")
+
+HAS_ACCESS = text("""
+    SELECT 1 FROM job_access
+    WHERE job_id = :job_id AND api_key_id = :api_key_id
+""")
+
 
 def insert_job(session: Session, job: dict) -> int:
     return session.execute(INSERT_JOB, job).one().id
@@ -132,3 +143,14 @@ def retry_job(
         },
     )
     return result.rowcount == 1
+
+
+def grant_access(session: Session, job_id: int, api_key_id: int) -> None:
+    session.execute(GRANT_ACCESS, {"job_id": job_id, "api_key_id": api_key_id})
+
+
+def has_access(session: Session, job_id: int, api_key_id: int) -> bool:
+    row = session.execute(
+        HAS_ACCESS, {"job_id": job_id, "api_key_id": api_key_id}
+    ).first()
+    return row is not None

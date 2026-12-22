@@ -9,6 +9,8 @@ from fastapi.responses import JSONResponse
 from custody_report_service.errors import (
     AuthenticationError,
     DocumentConflictError,
+    IdempotencyKeyInUseError,
+    IdempotencyKeyMismatchError,
     InvalidFileFormatError,
     NotFoundError,
     PermissionDeniedError,
@@ -108,3 +110,15 @@ def authentication_error_handler(request: Request, exc: AuthenticationError):
 @app.exception_handler(PermissionDeniedError)
 def permission_denied_handler(request: Request, exc: PermissionDeniedError):
     return JSONResponse(status_code=403, content=error_body(exc.code, str(exc)))
+
+
+@app.exception_handler(IdempotencyKeyMismatchError)
+def idempotency_key_mismatch_handler(
+    request: Request, exc: IdempotencyKeyMismatchError
+):
+    return JSONResponse(status_code=422, content=error_body(exc.code, str(exc)))
+
+
+@app.exception_handler(IdempotencyKeyInUseError)
+def idempotency_key_in_use_handler(request: Request, exc: IdempotencyKeyInUseError):
+    return JSONResponse(status_code=409, content=error_body(exc.code, str(exc)))

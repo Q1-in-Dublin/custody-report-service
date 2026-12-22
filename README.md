@@ -2,7 +2,7 @@
 
 A Python backend service that ingests custodian holdings reports, validates every row, stores them idempotently in PostgreSQL and serves them through a REST API. Bad rows are never silently dropped: each one is skipped with a line number and a reason.
 
-> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys are in place, and uploads are processed in the background by an RQ worker with retries and recovery; idempotency keys and webhooks are next (see [Roadmap](#roadmap)).
+> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys are in place, and uploads are processed in the background by an RQ worker with retries and recovery; idempotency keys are in place, and webhooks are next (see [Roadmap](#roadmap)).
 
 ## Why
 
@@ -20,7 +20,7 @@ This project generalises that problem: every row is validated, bad rows are skip
 - **CLI** — `generate`, `report` and `create-key` commands.
 - **PostgreSQL load** — holdings are upserted in one transaction on `(custodian_id, isin, valuation_date)`. Loading the same file again changes nothing; a corrected file for the same date updates the rows it contains, but rows missing from it are not removed yet (see [Known limitations](#known-limitations)).
 - **Database rules** — NOT NULL, CHECK and foreign-key constraints mirror the Python validation, custodians are normalised into their own table, and the whole schema is built by Alembic migrations from an empty database.
-- **REST API** — `POST /documents` accepts a holdings CSV and returns `202 Accepted` with a job id and a `Location: /jobs/{id}` header; `GET /jobs/{id}` shows the job status (`pending`, `processing`, `done` or `failed`) and, once done, the rows loaded and every skipped line with its reason; `GET /holdings` lists holdings with filters and pagination; `GET /holdings/{custodian_id}/{isin}/{valuation_date}` returns one. Errors share one format: `{"error": {"code", "message", "details"}}`.
+- **REST API** — `POST /documents` accepts a holdings CSV and returns `202 Accepted` with a job id and a `Location: /jobs/{id}` header; `GET /jobs/{id}` shows the job status (`pending`, `processing`, `done` or `failed`) and, once done, the rows loaded and every skipped line with its reason; `GET /holdings` lists holdings with filters and pagination; `GET /holdings/{custodian_id}/{isin}/{valuation_date}` returns one. Errors share one format: `{"error": {"code", "message", "details"}}`. Uploads accept an optional `Idempotency-Key` header: a retry with the same key and the same file replays the first response (same status code and body), the same key with a different file returns `422`, and a key whose first request is still running returns `409`. Keys are scoped to the API key that sent them. A job is visible only to the API keys that uploaded its file; anyone else gets `404`.
 - **Custodian layouts** — Pershing, Citi and BNY each send different column names, date formats and number formats (`1.500,00`, `20261130`). Formats are declared as data and normalised with pandas into one canonical schema; a round-trip test covers every format.
 - **Upload safety** — each file is identified by the SHA-256 of its content: re-uploading returns the existing job (`200`) instead of creating a new one, the same content under another custodian is a conflict (`409`), and concurrent uploads of the same file are resolved by a `UNIQUE` constraint: the later request gets the existing job (covered by a test). Empty files, wrong layouts and non-UTF-8 files are rejected up front with `422`; Excel's UTF-8 BOM is accepted.
 - **API keys** — every `/holdings` and `/documents` request needs `Authorization: Bearer <key>`. Only the SHA-256 hash of a key is stored, keys can be revoked, and each key carries scopes (`holdings:read`, `documents:write`). A missing, unknown or revoked key returns `401` with `WWW-Authenticate: Bearer`; a valid key without the required scope returns `403`. Secret settings (database URL, storage secret key) are `SecretStr`, so printing or logging the settings never shows them.
@@ -126,7 +126,7 @@ docker compose exec db psql -U postgres -d docpipeline -c "UPDATE api_keys SET r
 
 ```bash
 uv run pre-commit install   # once per clone: runs ruff check --fix, ruff format and gitleaks on every commit
-uv run pytest          # 88 unit tests; 31 integration tests skipped without TEST_DATABASE_URL
+uv run pytest          # 88 unit tests; 40 integration tests skipped without TEST_DATABASE_URL
 uv run ruff check .
 uv run ruff format --check .
 ```
@@ -153,7 +153,7 @@ TEST_DATABASE_URL=$TEST_DB_URL pytest tests/integration -v
 
 - **Corrected files do not remove rows.** Re-uploading a corrected file for the same custodian and date updates the rows it contains, but a holding that was in the old file and is missing from the new one stays in the database. Replacing the whole snapshot in one transaction is planned after Module 4.
 - **The sweeper can enqueue a job more than once.** While a due job waits for a worker (for example when all workers are down), each sweep adds it to the queue again. Only one worker can claim it, so the result is correct, but the queue holds duplicates until a worker drains them.
-- **Job status is not scoped to the caller.** Any key with `documents:write` can read any job by its id, including its filename and skipped-row details. Jobs will record the key that created them, and `GET /jobs/{id}` will return `404` to other keys, together with per-key idempotency.
+- **Idempotency keys never expire, and jobs created before access control have no owner.** Stored keys and responses are kept forever, and jobs uploaded before `job_access` existed are visible to nobody. An expiry sweep and a backfill migration are planned. If two requests race on the same file without the same key, the losing request gets the existing job but its key's response is not stored, so a retry with that key is processed again (with the same result).
 - **Processing order is not enforced across jobs.** With more than one worker, an original file can finish after its correction and overwrite the corrected values. Recording which upload each holding came from, and only letting newer uploads overwrite it, is planned with the snapshot replacement above.
 - **Files uploaded before the jobs table have no job row.** Re-uploading one of them is treated as new work and fails in the worker on the documents hash. A data migration will create `done` jobs for existing documents.
 

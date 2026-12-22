@@ -65,13 +65,13 @@ def test_upload_rejects_non_csv():
 def test_upload_returns_202_with_location(monkeypatch):
     captured = {}
 
-    def fake_accept(session, custodian, filename, data):
+    def fake_upload(session, api_key_id, custodian, filename, data, idempotency_key):
         captured["custodian"] = custodian
         captured["filename"] = filename
         captured["data"] = data
-        return {"job_id": 1, "status": "pending"}, True
+        return {"job_id": 1, "status": "pending"}, 202
 
-    monkeypatch.setattr(uploads_service, "accept_upload", fake_accept)
+    monkeypatch.setattr(uploads_service, "upload_with_idempotency", fake_upload)
 
     response = client.post(
         "/documents",
@@ -87,10 +87,10 @@ def test_upload_returns_202_with_location(monkeypatch):
 
 
 def test_duplicate_upload_returns_200(monkeypatch):
-    def fake_accept(session, custodian, filename, data):
-        return {"job_id": 1, "status": "done"}, False
+    def fake_accept(session, api_key_id, custodian, filename, data, idempotency_key):
+        return {"job_id": 1, "status": "done"}, 200
 
-    monkeypatch.setattr(uploads_service, "accept_upload", fake_accept)
+    monkeypatch.setattr(uploads_service, "upload_with_idempotency", fake_accept)
 
     response = client.post(
         "/documents",
@@ -112,10 +112,10 @@ def test_upload_unknown_custodian_returns_422():
 
 
 def test_upload_invalid_file_return_422(monkeypatch):
-    def fake_accept(session, custodian, filename, data):
+    def fake_accept(session, api_key_id, custodian, filename, data, idempotency_key):
         raise InvalidFileFormatError("Citi file is missing column: ['CCY]")
 
-    monkeypatch.setattr(uploads_service, "accept_upload", fake_accept)
+    monkeypatch.setattr(uploads_service, "upload_with_idempotency", fake_accept)
 
     response = client.post(
         "/documents",
@@ -128,12 +128,12 @@ def test_upload_invalid_file_return_422(monkeypatch):
 
 
 def test_upload_conflicting_custodian_returns_409(monkeypatch):
-    def fake_accept(session, custodian, filename, data):
+    def fake_accept(session, api_key_id, custodian, filename, data, idempotency_key):
         raise DocumentConflictError(
             "This file was already processed as 'Citi', not 'BNY'"
         )
 
-    monkeypatch.setattr(uploads_service, "accept_upload", fake_accept)
+    monkeypatch.setattr(uploads_service, "upload_with_idempotency", fake_accept)
     response = client.post(
         "/documents",
         params={"custodian": "BNY"},

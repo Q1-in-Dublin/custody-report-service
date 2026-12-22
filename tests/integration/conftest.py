@@ -24,7 +24,10 @@ def engine():
 
     with eng.begin() as conn:
         conn.execute(
-            text("TRUNCATE holdings, documents, api_keys, jobs RESTART IDENTITY")
+            text(
+                "TRUNCATE holdings, documents, api_keys, jobs, "
+                "job_access, idempotency_keys RESTART IDENTITY"
+            )
         )
 
     yield eng
