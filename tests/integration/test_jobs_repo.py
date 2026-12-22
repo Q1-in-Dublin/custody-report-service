@@ -86,3 +86,67 @@ def expire_lease(session, job_id):
         """),
         {"id": job_id},
     )
+
+
+def new_job(session, char="b"):
+    return jobs_repo.insert_job(
+        session,
+        {**JOB, "sha256": char * 64, "storage_key": f"uploads/{char * 64}.csv"},
+    )
+
+
+def make_due(session, job_id):
+    session.execute(
+        text("""
+            UPDATE jobs
+            SET run_after = now() - interval '1 second'
+            WHERE id = :id
+        """),
+        {"id": job_id},
+    )
+
+
+def make_old(session, job_id):
+    session.execute(
+        text("""
+            UPDATE jobs
+            SET created_at = now() - interval '10 minutes'
+            WHERE id = :id
+        """),
+        {"id": job_id},
+    )
+
+
+def test_retry_waits_until_run_after(session):
+    job_id = jobs_repo.insert_job(session, JOB)
+    attempt = jobs_repo.claim_job(session, job_id, LEASE)
+
+    assert jobs_repo.retry_job(session, job_id, attempt, 60, "storage down") is True
+    assert jobs_repo.get_job(session, job_id)["status"] == "pending"
+    assert jobs_repo.claim_job(session, job_id, LEASE) is None
+    make_due(session, job_id)
+    assert jobs_repo.claim_job(session, job_id, LEASE) == 2
+
+
+def test_stale_worker_cannot_schedule_a_retry(session):
+    job_id = jobs_repo.insert_job(session, JOB)
+    old_attempt = jobs_repo.claim_job(session, job_id, LEASE)
+    expire_lease(session, job_id)
+    jobs_repo.claim_job(session, job_id, LEASE)
+
+    assert jobs_repo.retry_job(session, job_id, old_attempt, 60, "late") is False
+
+
+def test_find_stuck_jobs(session):
+    new_job(session, "b")  # just created, still in the queue
+    lost = new_job(session, "c")
+    make_old(session, lost)
+    working = new_job(session, "d")
+    jobs_repo.claim_job(session, working, LEASE)
+    dead = new_job(session, "e")
+    jobs_repo.claim_job(session, dead, LEASE)
+    expire_lease(session, dead)
+
+    stuck = jobs_repo.find_stuck_jobs(session, grace_seconds=60, limit=10)
+
+    assert stuck == [lost, dead]

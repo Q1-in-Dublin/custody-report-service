@@ -72,6 +72,14 @@ services:
                 condition: service_healthy
             storage:
                 condition: service_started
+    sweeper:
+        <<: *app
+        command: ['custody-report', 'sweep']
+        depends_on:
+            migrate:
+                condition: service_completed_successfully
+            redis:
+                condition: service_healthy
 volumes:
     docpg-data:
     storage-data:

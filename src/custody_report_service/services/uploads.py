@@ -20,7 +20,12 @@ from custody_report_service.repositories import jobs as jobs_repo
 from custody_report_service.services.holdings import parse_rows, upsert_holdings
 
 logger = logging.getLogger(__name__)
+
 LEASE_SECONDS = 300
+MAX_ATTEMPTS = 5
+RETRY_BASE_SECONDS = 30
+STUCK_GRACE_SECONDS = 60
+SWEEP_BATCH = 100
 
 
 def accept_upload(
@@ -112,8 +117,7 @@ def process_upload(session: Session, job_id: int) -> None:
             attempt,
             time.perf_counter() - started,
         )
-        jobs_repo.fail_job(session, job_id, attempt, _public_error(exc))
-        session.commit()
+        _handle_failure(session, job_id, attempt, exc)
 
 
 def _load_job(session: Session, job: dict) -> int:
@@ -136,10 +140,43 @@ def _load_job(session: Session, job: dict) -> int:
     )
 
 
+def _retry_delay(attempt: int) -> int:
+    return RETRY_BASE_SECONDS * 2 ** (attempt - 1)
+
+
 def _public_error(exc: Exception) -> str:
     if isinstance(exc, InvalidFileFormatError):
         return str(exc)
     return "internal error"
+
+
+def _handle_failure(
+    session: Session, job_id: int, attempt: int, exc: Exception
+) -> None:
+    error = _public_error(exc)
+    if isinstance(exc, InvalidFileFormatError) or attempt >= MAX_ATTEMPTS:
+        jobs_repo.fail_job(session, job_id, attempt, error)
+        logger.error("job %s attempt %s failed permanently: %s", job_id, attempt, error)
+
+    else:
+        delay = _retry_delay(attempt)
+        jobs_repo.retry_job(session, job_id, attempt, delay, error)
+        logger.warning(
+            "job %s attempt %s will retry in %ss: %s", job_id, attempt, delay, error
+        )
+    session.commit()
+
+
+def sweep_stuck_jobs(session: Session) -> int:
+    job_ids = jobs_repo.find_stuck_jobs(session, STUCK_GRACE_SECONDS, SWEEP_BATCH)
+    session.commit()
+    queue = get_queue()
+    for job_id in job_ids:
+        queue.enqueue("custody_report_service.tasks.process_upload_job", job_id)
+
+    if job_ids:
+        logger.info("sweep re-enqueued %s jobs: %s", len(job_ids), job_ids)
+    return len(job_ids)
 
 
 def get_job(session: Session, job_id: int) -> dict:
