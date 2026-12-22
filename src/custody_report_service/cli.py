@@ -1,5 +1,6 @@
 import csv
 import logging
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -20,6 +21,7 @@ from custody_report_service.models import Holding
 from custody_report_service.pdf import write_holdings_pdf
 from custody_report_service.queue import get_queue, get_redis
 from custody_report_service.services import api_keys as api_keys_service
+from custody_report_service.services import uploads as uploads_service
 
 app = typer.Typer()
 
@@ -105,3 +107,18 @@ def worker() -> None:
     logging.basicConfig(level=get_settings().log_level)
     w = Worker([get_queue()], connection=get_redis())
     w.work()
+
+
+@app.command()
+def sweep(
+    interval: Annotated[int, typer.Option(help="Seconds between sweeps")] = 30,
+    once: Annotated[bool, typer.Option(help="Run one sweep and exit")] = False,
+) -> None:
+    """Re-enqueue jobs that are stuck or due for retry."""
+    logging.basicConfig(level=get_settings().log_level)
+    while True:
+        with Session(get_engine()) as session:
+            uploads_service.sweep_stuck_jobs(session)
+        if once:
+            break
+        time.sleep(interval)

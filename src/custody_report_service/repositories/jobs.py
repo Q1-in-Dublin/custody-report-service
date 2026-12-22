@@ -40,15 +40,35 @@ GET_JOB_BY_SHA256 = text("""
 CLAIM_JOB = text("""
     UPDATE jobs
     SET status = 'processing',
-    started_at = now(),
-    attempts = attempts + 1,
-    lease_expires_at = now() + make_interval(secs=> :lease_seconds)
+        started_at = now(),
+        attempts = attempts + 1,
+        lease_expires_at = now() + make_interval(secs => :lease_seconds),
+        run_after = NULL
     WHERE id = :id
-        AND (
-            status = 'pending'
-            OR (status = 'processing' AND lease_expires_at < now())
-        )
+      AND (
+            (status = 'pending' AND (run_after IS NULL OR run_after <= now()))
+         OR (status = 'processing' AND lease_expires_at < now())
+      )
     RETURNING attempts
+""")
+
+FIND_STUCK_JOBS = text("""
+    SELECT id FROM jobs
+    WHERE (status = 'pending' AND run_after IS NULL
+           AND created_at < now() - make_interval(secs => :grace_seconds))
+       OR (status = 'pending' AND run_after <= now())
+       OR (status = 'processing' AND lease_expires_at < now())
+    ORDER BY id
+    LIMIT :limit
+""")
+
+RETRY_JOB = text("""
+    UPDATE jobs
+    SET status = 'pending',
+        error = :error,
+        lease_expires_at = NULL,
+        run_after = now() + make_interval(secs => :delay_seconds)
+    WHERE id = :id AND status = 'processing' AND attempts = :attempt
 """)
 
 
@@ -90,3 +110,25 @@ def fail_job(session: Session, job_id: int, attempt: int, error: str) -> bool:
 def get_job_by_sha256(session: Session, sha256: str) -> dict | None:
     row = session.execute(GET_JOB_BY_SHA256, {"sha256": sha256}).mappings().first()
     return dict(row) if row else None
+
+
+def find_stuck_jobs(session: Session, grace_seconds: int, limit: int) -> list[int]:
+    rows = session.execute(
+        FIND_STUCK_JOBS, {"grace_seconds": grace_seconds, "limit": limit}
+    )
+    return [row.id for row in rows]
+
+
+def retry_job(
+    session: Session, job_id: int, attempt: int, delay_seconds: int, error: str
+) -> bool:
+    result = session.execute(
+        RETRY_JOB,
+        {
+            "id": job_id,
+            "attempt": attempt,
+            "delay_seconds": delay_seconds,
+            "error": error,
+        },
+    )
+    return result.rowcount == 1

@@ -1,6 +1,11 @@
 from decimal import Decimal
 
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from custody_report_service import storage
 from custody_report_service.repositories import jobs as jobs_repo
+from custody_report_service.services import uploads as uploads_service
 
 CITI_CSV = (
     b"Security ID,Value Date,Qty,Unit Price,CCY\n"
@@ -167,3 +172,51 @@ def test_worker_that_lost_its_lease_discards_its_results(client, monkeypatch):
     assert job["status"] == "processing"
     assert job["document_id"] is None
     assert client.get("/holdings").json()["total"] == 0
+
+
+def make_storage_flaky(monkeypatch, failures):
+    real_get = storage.get_object
+    calls = []
+
+    def flaky_get(key):
+        calls.append(key)
+        if len(calls) <= failures:
+            raise ConnectionError("storage unavailable")
+        return real_get(key)
+
+    monkeypatch.setattr(storage, "get_object", flaky_get)
+
+
+def test_transient_failure_schedules_a_retry(client, monkeypatch):
+    make_storage_flaky(monkeypatch, failures=1)
+
+    response = upload(client, CITI_CSV, filename="citi.csv")
+    job = client.get(response.headers["Location"]).json()
+
+    assert job["status"] == "pending"
+    assert job["error"] == "internal error"
+    assert client.get("/holdings").json()["total"] == 0
+
+
+def test_last_attempt_moves_job_to_failed(client, monkeypatch):
+    monkeypatch.setattr(uploads_service, "MAX_ATTEMPTS", 1)
+    make_storage_flaky(monkeypatch, failures=1)
+
+    response = upload(client, CITI_CSV, filename="citi.csv")
+    job = client.get(response.headers["Location"]).json()
+
+    assert job["status"] == "failed"
+
+
+def test_sweep_retries_a_due_job(client, connection, monkeypatch):
+    make_storage_flaky(monkeypatch, failures=1)
+    response = upload(client, CITI_CSV, filename="citi.csv")
+    connection.execute(text("UPDATE jobs SET run_after = now() - interval '1 second'"))
+
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        swept = uploads_service.sweep_stuck_jobs(s)
+
+    job = client.get(response.headers["Location"]).json()
+    assert swept == 1
+    assert job["status"] == "done"
+    assert job["result"]["rows_loaded"] == 1

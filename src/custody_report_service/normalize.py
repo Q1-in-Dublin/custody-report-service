@@ -60,5 +60,5 @@ def denormalize(holding: Holding, fmt: CustodianFormat) -> dict[str, str]:
         "price": _format_number(holding.price, fmt),
         "currency": holding.currency,
     }
-    reverse = {v: k for k, v in fmt.columns.items()}  # 공통 → 원본
+    reverse = {v: k for k, v in fmt.columns.items()}
     return {reverse[field]: value for field, value in canonical.items()}
