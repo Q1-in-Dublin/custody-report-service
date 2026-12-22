@@ -18,6 +18,7 @@ SAVE_RESPONSE = text("""
     UPDATE idempotency_keys
     SET response_status = :status, response_body = CAST(:body AS JSONB)
     WHERE api_key_id = :api_key_id AND key = :key
+    AND request_hash = :request_hash
 """)
 
 
@@ -39,9 +40,20 @@ def get_key(session: Session, api_key_id: int, key: str) -> dict | None:
 
 
 def save_response(
-    session: Session, api_key_id: int, key: str, status: int, body: str
+    session: Session,
+    api_key_id: int,
+    key: str,
+    request_hash: str,
+    status: int,
+    body: str,
 ) -> None:
     session.execute(
         SAVE_RESPONSE,
-        {"api_key_id": api_key_id, "key": key, "status": status, "body": body},
+        {
+            "api_key_id": api_key_id,
+            "key": key,
+            "request_hash": request_hash,
+            "status": status,
+            "body": body,
+        },
     )
