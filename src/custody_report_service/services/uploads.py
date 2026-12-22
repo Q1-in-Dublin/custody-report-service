@@ -235,7 +235,7 @@ def upload_with_idempotency(
     body, _ = accept_upload(session, api_key_id, custodian, filename, data)
     status = _status_code(body)
     idempotency_repo.save_response(
-        session, api_key_id, idempotency_key, status, json.dumps(body)
+        session, api_key_id, idempotency_key, request_hash, status, json.dumps(body)
     )
     session.commit()
     return body, status

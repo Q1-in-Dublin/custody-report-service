@@ -50,7 +50,12 @@ def test_saved_response_is_read_back(session):
     assert pending["response_status"] is None
 
     idempotency_repo.save_response(
-        session, alice, "k1", 202, json.dumps({"job_id": 7, "status": "pending"})
+        session,
+        alice,
+        "k1",
+        "h" * 64,
+        202,
+        json.dumps({"job_id": 7, "status": "pending"}),
     )
     saved = idempotency_repo.get_key(session, alice, "k1")
     assert saved["response_status"] == 202
@@ -69,3 +74,18 @@ def test_access_is_granted_per_api_key(session):
 
     assert jobs_repo.has_access(session, job_id, alice) is True
     assert jobs_repo.has_access(session, job_id, bob) is False
+
+
+def test_save_response_does_not_overwrite_another_request(session):
+    alice = new_api_key(session, "alice")
+    idempotency_repo.claim_key(session, alice, "k1", "g" * 64)
+    idempotency_repo.save_response(
+        session, alice, "k1", "g" * 64, 202, json.dumps({"job_id": 2})
+    )
+
+    idempotency_repo.save_response(
+        session, alice, "k1", "f" * 64, 202, json.dumps({"job_id": 1})
+    )
+
+    saved = idempotency_repo.get_key(session, alice, "k1")
+    assert saved["response_body"] == {"job_id": 2}
