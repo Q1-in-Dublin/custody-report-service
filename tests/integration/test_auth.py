@@ -90,3 +90,11 @@ def test_issue_key_rejects_a_plain_http_webhook(connection):
             api_keys_service.issue_api_key(
                 s, "unsafe", ["documents:write"], "http://a.example/hook"
             )
+
+
+def test_issue_key_rejects_a_malformed_webhook_url(connection):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        with pytest.raises(ValueError):
+            api_keys_service.issue_api_key(
+                s, "broken", ["documents:write"], "https://example.com:bad/hook"
+            )

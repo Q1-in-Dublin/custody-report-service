@@ -184,9 +184,27 @@ def _handle_failure(
 def _notify(
     session: Session, job_id: int, status: str, error: str | None = None
 ) -> None:
+    try:
+        targets = jobs_repo.find_webhook_targets(session, job_id)
+    except Exception as exc:
+        logger.error(
+            "job %s: could not load webhook targets: %s", job_id, type(exc).__name__
+        )
+        return
+
     payload = {"job_id": job_id, "status": status, "error": error}
-    for target in jobs_repo.find_webhook_targets(session, job_id):
-        webhooks.send_webhook(target["webhook_url"], target["webhook_secret"], payload)
+    for target in targets:
+        try:
+            webhooks.send_webhook(
+                target["webhook_url"], target["webhook_secret"], payload
+            )
+        except Exception as exc:
+            logger.error(
+                "job %s: webhook to key %s raised %s",
+                job_id,
+                target["id"],
+                type(exc).__name__,
+            )
 
 
 def sweep_stuck_jobs(session: Session) -> int:

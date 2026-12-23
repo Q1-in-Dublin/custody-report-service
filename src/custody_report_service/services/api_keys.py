@@ -1,3 +1,4 @@
+import httpx
 from sqlalchemy.orm import Session
 
 from custody_report_service import webhooks
@@ -13,8 +14,13 @@ def issue_api_key(
     unknown = set(scopes) - ALLOWED_SCOPES
     if unknown:
         raise ValueError(f"unknown scopes : {sorted(unknown)}")
-    if webhook_url is not None and not webhook_url.startswith("https://"):
-        raise ValueError("webhook url must start with https://")
+    if webhook_url is not None:
+        try:
+            parsed = httpx.URL(webhook_url)
+        except httpx.InvalidURL:
+            raise ValueError("webhook url is not a valid url") from None
+        if parsed.scheme != "https" or not parsed.host:
+            raise ValueError("webhook url must start with https://")
 
     raw_key = generate_api_key()
     secret = webhooks.generate_secret() if webhook_url else None

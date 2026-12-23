@@ -1,6 +1,7 @@
 import hashlib
 from decimal import Decimal
 
+import httpx
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -348,3 +349,52 @@ def test_late_failure_from_a_stale_worker_sends_no_webhook(
     upload(client, CITI_CSV, filename="stale.csv")
 
     assert sent == []
+
+
+def test_one_failing_webhook_does_not_stop_the_others(client, connection, monkeypatch):
+    connection.execute(
+        text("UPDATE api_keys SET webhook_url = :url, webhook_secret = :secret"),
+        {"url": HOOK_URL, "secret": HOOK_SECRET},
+    )
+    connection.execute(
+        text(
+            "INSERT INTO api_keys (name, key_hash, scopes, webhook_url, webhook_secret)"
+            "VALUES ('second', :hash, ARRAY['documents:write'], :url, :secret)"
+        ),
+        {"hash": "b" * 64, "url": "https://second.example/hook", "secret": HOOK_SECRET},
+    )
+    calls = []
+
+    def flaky_send(url, secret, payload):
+        calls.append(url)
+        if url == HOOK_URL:
+            raise httpx.InvalidURL("broken")
+        return True
+
+    monkeypatch.setattr(uploads_service.webhooks, "send_webhook", flaky_send)
+    response = upload(client, CITI_CSV, filename="isolate.csv")
+    job_id = response.json()["job_id"]
+    connection.execute(
+        text(
+            "INSERT INTO job_access (job_id, api_key_id) "
+            "SELECT :job, id FROM api_keys ON CONFLICT DO NOTHING"
+        ),
+        {"job": job_id},
+    )
+    calls.clear()
+
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        uploads_service._notify(s, job_id, "done")
+
+    assert calls == [HOOK_URL, "https://second.example/hook"]
+
+
+def test_webhook_lookup_failure_keeps_the_job_done(client, connection, monkeypatch):
+    def broken_lookup(session, job_id):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(jobs_repo, "find_webhook_targets", broken_lookup)
+
+    _, job = upload_and_wait(client, CITI_CSV, filename="lookup.csv")
+
+    assert job["status"] == "done"
