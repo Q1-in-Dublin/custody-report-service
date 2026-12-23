@@ -2,6 +2,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from custody_report_service.repositories import api_keys as api_keys_repo
 from custody_report_service.repositories import jobs as jobs_repo
 
 JOB = {
@@ -204,3 +205,44 @@ def test_retry_clears_enqueued_at(session):
         text("SELECT enqueued_at FROM jobs WHERE id = :id"), {"id": lost}
     ).scalar_one()
     assert enqueued_at is None
+
+
+def new_key(session, name, webhook_url=None, revoked=False):
+    key_id = api_keys_repo.insert_api_key(
+        session, name, f"{name:0<64}"[:64], ["documents:write"]
+    )
+    session.execute(
+        text(
+            "UPDATE api_keys SET webhook_url = :url, webhook_secret = :secret, "
+            "revoked_at = CASE WHEN :revoked THEN now() END WHERE id = :id"
+        ),
+        {
+            "url": webhook_url,
+            "secret": "not-a-real-secret",
+            "revoked": revoked,
+            "id": key_id,
+        },
+    )
+    return key_id
+
+
+def test_find_webhook_targets_returns_only_active_keys_with_a_url(session):
+    job = new_job(session, "f")
+    other_job = new_job(session, "g")
+
+    hooked = new_key(session, "hooked", webhook_url="https://a.example/hook")
+    plain = new_key(session, "plain")
+    revoked = new_key(
+        session, "revoked", webhook_url="https://r.example/hook", revoked=True
+    )
+    other = new_key(session, "other", webhook_url="https://o.example/hook")
+
+    for key_id in (hooked, plain, revoked):
+        jobs_repo.grant_access(session, job, key_id)
+
+    jobs_repo.grant_access(session, other_job, other)
+
+    targets = jobs_repo.find_webhook_targets(session, job)
+
+    assert [t["id"] for t in targets] == [hooked]
+    assert targets[0]["webhook_url"] == "https://a.example/hook"

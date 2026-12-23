@@ -26,6 +26,7 @@ This project generalises that problem: every row is validated, bad rows are skip
 - **API keys** — every `/holdings` and `/documents` request needs `Authorization: Bearer <key>`. Only the SHA-256 hash of a key is stored, keys can be revoked, and each key carries scopes (`holdings:read`, `documents:write`). A missing, unknown or revoked key returns `401` with `WWW-Authenticate: Bearer`; a valid key without the required scope returns `403`. Secret settings (database URL, storage secret key) are `SecretStr`, so printing or logging the settings never shows them.
 - **Object storage** — the original file is stored in S3-compatible storage (MinIO) at `uploads/<sha256>.csv` before parsing, so rejected files are kept for audit.
 - **Background jobs** — the API stores the file, records a `pending` job and commits before putting only the job id on a Redis queue. The worker claims a job with a conditional `UPDATE` (`pending` → `processing`), so a job is processed once even if it is delivered twice, then marks it `done` or `failed`. Each claim takes a lease and increments an attempt number; completing or failing a job requires the same attempt number, so a worker that lost its lease discards its results instead of overwriting the new owner's. Failed jobs show only safe validation messages; internal errors are logged, not returned. Transient failures (storage or database errors) go back to `pending` with exponential backoff (30 s, 1 min, 2 min, 4 min); invalid files, or a fifth failed attempt, end in `failed` with the last error, which acts as the dead-letter state. A sweeper re-enqueues jobs from PostgreSQL every 30 seconds: retries that are due, `processing` jobs whose lease expired, and `pending` jobs older than a minute whose queue entry was lost. It selects them with `FOR UPDATE SKIP LOCKED` and stamps `enqueued_at`, so two sweepers never pick the same job and a job it just enqueued is not enqueued again for two minutes; claiming a job clears the stamp.
+- **Webhooks** — an API key can register an `https://` webhook URL (`create-key --webhook-url`); the server generates a `whsec_` secret and shows it once. When a job ends in `done` or `failed` (not when a retry is scheduled, and only if this worker's update actually changed the job), the worker posts `{"job_id", "status", "error"}` to every active key with access to the job, after the database commit, so a webhook never reports a result that was rolled back. Each request carries `X-Webhook-Timestamp` and `X-Webhook-Signature` = HMAC-SHA256 of `"{timestamp}.{body}"` over a canonical JSON body; receivers recompute it, compare with a constant-time check and reject old timestamps. A failing receiver or lookup is logged with the key id and error type only (never the URL), and does not stop other receivers or change the job's result.
 - **Containers and CI** — `docker compose up` starts PostgreSQL, MinIO, a one-shot migration job and the API (multi-stage image, non-root user). GitHub Actions runs `ruff`, `alembic upgrade head` and all unit and integration tests on every pull request, and CodeRabbit adds an AI review before merge. Locally, pre-commit hooks run `ruff` and a `gitleaks` secret scan before every commit.
 
 An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pipeline on it, and checks that the totals and skipped lines match `truth.json` exactly. Integration tests run the full request path against PostgreSQL, each inside a transaction that is rolled back at the end.
@@ -99,6 +100,7 @@ Every endpoint except `/health` needs an API key. Create one with the CLI; the k
 
 ```bash
 uv run custody-report create-key --name local-dev --scope holdings:read --scope documents:write
+# optional: add --webhook-url https://example.com/hook to receive signed job webhooks
 # Created API key 1 (local-dev)
 # crs_...
 # Store it now. It cannot be shown again.
@@ -126,7 +128,7 @@ docker compose exec db psql -U postgres -d docpipeline -c "UPDATE api_keys SET r
 
 ```bash
 uv run pre-commit install   # once per clone: runs ruff check --fix, ruff format and gitleaks on every commit
-uv run pytest          # 88 unit tests; 44 integration tests skipped without TEST_DATABASE_URL
+uv run pytest          # 97 unit tests; 55 integration tests skipped without TEST_DATABASE_URL
 uv run ruff check .
 uv run ruff format --check .
 ```
@@ -155,6 +157,7 @@ TEST_DATABASE_URL=$TEST_DB_URL pytest tests/integration -v
 - **Idempotency keys never expire, and jobs created before access control have no owner.** Stored keys and responses are kept forever, and jobs uploaded before `job_access` existed are visible to nobody. An expiry sweep and a backfill migration are planned. If two requests race on the same file without the same key, the losing request gets the existing job but its key's response is not stored, so a retry with that key is processed again (with the same result).
 - **A failed sweep delays its jobs by up to two minutes.** The sweeper stamps `enqueued_at` and commits before putting jobs on the queue. If Redis fails part-way, the jobs it could not enqueue keep their stamp and are picked up again only after two minutes. While Redis is down nothing can be enqueued anyway, so clearing the stamps would add another failure path for little gain.
 - **Processing order is not enforced across jobs.** With more than one worker, an original file can finish after its correction and overwrite the corrected values. Recording which upload each holding came from, and only letting newer uploads overwrite it, is planned with the snapshot replacement above.
+- **Webhooks are sent once, inline.** A failed delivery is logged but not retried yet (planned next). The worker reads only the response status and each network wait is capped at 5 seconds, but there is no overall deadline, so a receiver that sends its headers very slowly can still hold the worker; moving delivery out of the worker with retries will add one. URLs must parse as `https://` with a host, but private network addresses are not blocked, and the secret is stored in plain text because the server needs it to sign.
 - **Files uploaded before the jobs table have no job row.** Re-uploading one of them is treated as new work and fails in the worker on the documents hash. A data migration will create `done` jobs for existing documents.
 
 ## Roadmap

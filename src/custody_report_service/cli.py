@@ -88,17 +88,22 @@ def generate(
 def create_key(
     name: Annotated[str, typer.Option("--name")],
     scopes: Annotated[list[str], typer.Option("--scope")],
+    webhook_url: Annotated[str | None, typer.Option("--webhook-url")] = None,
 ) -> None:
     with Session(get_engine()) as session:
         try:
-            key_id, raw_key = api_keys_service.issue_api_key(session, name, scopes)
+            key_id, raw_key, secret = api_keys_service.issue_api_key(
+                session, name, scopes, webhook_url
+            )
         except ValueError as exc:
             typer.echo(str(exc), err=True)
             raise typer.Exit(code=1) from None
 
     typer.echo(f"Created API key {key_id} ({name})")
     typer.echo(raw_key)
-    typer.echo("Store it now. It cannot be shown again.")
+    if secret:
+        typer.echo(f"Webhook secret: {secret}")
+    typer.echo("Store them now. They cannot be shown again.")
 
 
 @app.command()
