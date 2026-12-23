@@ -166,10 +166,10 @@ def _handle_failure(
 ) -> None:
     error = _public_error(exc)
     finished = isinstance(exc, InvalidFileFormatError) or attempt >= MAX_ATTEMPTS
+    notify = False
     if finished:
-        jobs_repo.fail_job(session, job_id, attempt, error)
+        notify = jobs_repo.fail_job(session, job_id, attempt, error)
         logger.error("job %s attempt %s failed permanently: %s", job_id, attempt, error)
-
     else:
         delay = _retry_delay(attempt)
         jobs_repo.retry_job(session, job_id, attempt, delay, error)
@@ -177,7 +177,7 @@ def _handle_failure(
             "job %s attempt %s will retry in %ss: %s", job_id, attempt, delay, error
         )
     session.commit()
-    if finished:
+    if notify:
         _notify(session, job_id, "failed", error)
 
 

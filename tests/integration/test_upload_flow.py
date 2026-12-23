@@ -335,3 +335,16 @@ def test_final_failure_sends_a_webhook_with_a_safe_error(
             {"job_id": job_id, "status": "failed", "error": "internal error"},
         )
     ]
+
+
+def test_late_failure_from_a_stale_worker_sends_no_webhook(
+    client, connection, monkeypatch
+):
+    sent = capture_webhooks(connection, monkeypatch)
+    monkeypatch.setattr(uploads_service, "MAX_ATTEMPTS", 1)
+    make_storage_flaky(monkeypatch, failures=1)
+    monkeypatch.setattr(jobs_repo, "fail_job", lambda *args, **kwargs: False)
+
+    upload(client, CITI_CSV, filename="stale.csv")
+
+    assert sent == []
