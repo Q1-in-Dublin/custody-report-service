@@ -1,7 +1,10 @@
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from custody_report_service.api import app
+from custody_report_service.services import api_keys as api_keys_service
 
 
 def bearer(key: str) -> dict:
@@ -57,3 +60,33 @@ def test_key_with_scope_returns_200(client, issue_key):
     response = client.get("/holdings", headers=bearer(key))
 
     assert response.status_code == 200
+
+
+def test_issue_key_with_webhook_stores_a_generated_secret(connection):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        key_id, _, secret = api_keys_service.issue_api_key(
+            s, "hooked", ["documents:write"], "https://a.example/hook"
+        )
+
+    row = connection.execute(
+        text("SELECT webhook_url, webhook_secret FROM api_keys WHERE id = :id"),
+        {"id": key_id},
+    ).one()
+    assert secret.startswith("whsec_")
+    assert row.webhook_secret == secret
+    assert row.webhook_url == "https://a.example/hook"
+
+
+def test_issue_key_without_webhook_has_no_secret(connection):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        _, _, secret = api_keys_service.issue_api_key(s, "plain", ["documents:write"])
+
+    assert secret is None
+
+
+def test_issue_key_rejects_a_plain_http_webhook(connection):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        with pytest.raises(ValueError):
+            api_keys_service.issue_api_key(
+                s, "unsafe", ["documents:write"], "http://a.example/hook"
+            )

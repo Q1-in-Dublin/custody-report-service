@@ -2,12 +2,18 @@ import hashlib
 import hmac
 import json
 import logging
+import secrets
 import time
 
 import httpx
 
 logger = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 5
+SECRET_PREFIX = "whsec_"
+
+
+def generate_secret() -> str:
+    return SECRET_PREFIX + secrets.token_urlsafe(32)
 
 
 def serialize(payload: dict) -> str:
