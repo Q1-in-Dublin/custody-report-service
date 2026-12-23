@@ -29,6 +29,7 @@ LEASE_SECONDS = 300
 MAX_ATTEMPTS = 5
 RETRY_BASE_SECONDS = 30
 STUCK_GRACE_SECONDS = 60
+REQUEUE_AFTER_SECONDS = 120
 SWEEP_BATCH = 100
 
 
@@ -176,7 +177,9 @@ def _handle_failure(
 
 
 def sweep_stuck_jobs(session: Session) -> int:
-    job_ids = jobs_repo.find_stuck_jobs(session, STUCK_GRACE_SECONDS, SWEEP_BATCH)
+    job_ids = jobs_repo.find_stuck_jobs(
+        session, STUCK_GRACE_SECONDS, REQUEUE_AFTER_SECONDS, SWEEP_BATCH
+    )
     session.commit()
     queue = get_queue()
     for job_id in job_ids:
