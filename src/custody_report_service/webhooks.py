@@ -30,6 +30,13 @@ def verify(secret: str, timestamp: int, body: str, signature: str) -> bool:
     return hmac.compare_digest(expected, signature)
 
 
+def _host(url: str) -> str:
+    try:
+        return httpx.URL(url).host
+    except httpx.InvalidURL:
+        return "<invalid url>"
+
+
 def send_webhook(url: str, secret: str, payload: dict) -> bool:
     body = serialize(payload)
     timestamp = int(time.time())
@@ -45,8 +52,8 @@ def send_webhook(url: str, secret: str, payload: dict) -> bool:
             ok = response.is_success
             status = response.status_code
     except httpx.HTTPError as exc:
-        logger.warning("webhook to %s failed: %s", url, exc)
+        logger.warning("webhook to %s failed: %s", _host(url), type(exc).__name__)
         return False
     if not ok:
-        logger.warning("webhook to %s returned %s", url, status)
+        logger.warning("webhook to %s returned %s", _host(url), status)
     return ok

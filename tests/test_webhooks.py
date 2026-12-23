@@ -79,3 +79,15 @@ def test_send_webhook_returns_false_when_unreachable(monkeypatch):
     monkeypatch.setattr(webhooks.httpx, "stream", post)
 
     assert send_webhook("https://a.example/hook", SECRET, {"job_id": 7}) is False
+
+
+def test_send_webhook_does_not_log_url_secrets(monkeypatch, caplog):
+    secret_url = "https://user:p4ssw0rd@acme.example/hook?token=abc123"
+    stream, _ = fake_stream(error=httpx.ConnectError(f"cannot reach {secret_url}"))
+    monkeypatch.setattr(webhooks.httpx, "stream", stream)
+
+    send_webhook(secret_url, SECRET, {"job_id": 7})
+
+    assert "acme.example" in caplog.text
+    assert "p4ssw0rd" not in caplog.text
+    assert "_host" not in caplog.text
