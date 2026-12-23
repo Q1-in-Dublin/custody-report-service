@@ -191,3 +191,16 @@ def test_claim_clears_enqueued_at(session):
     ).scalar_one()
 
     assert enqueued_at is None
+
+
+def test_retry_clears_enqueued_at(session):
+    lost = new_job(session, "c")
+    attempt = jobs_repo.claim_job(session, lost, LEASE)
+    session.execute(
+        text("UPDATE jobs SET enqueued_at = now() WHERE id = :id"), {"id": lost}
+    )
+    jobs_repo.retry_job(session, lost, attempt, 30, "boom")
+    enqueued_at = session.execute(
+        text("SELECT enqueued_at FROM jobs WHERE id = :id"), {"id": lost}
+    ).scalar_one()
+    assert enqueued_at is None

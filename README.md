@@ -126,7 +126,7 @@ docker compose exec db psql -U postgres -d docpipeline -c "UPDATE api_keys SET r
 
 ```bash
 uv run pre-commit install   # once per clone: runs ruff check --fix, ruff format and gitleaks on every commit
-uv run pytest          # 88 unit tests; 43 integration tests skipped without TEST_DATABASE_URL
+uv run pytest          # 88 unit tests; 44 integration tests skipped without TEST_DATABASE_URL
 uv run ruff check .
 uv run ruff format --check .
 ```
@@ -153,6 +153,7 @@ TEST_DATABASE_URL=$TEST_DB_URL pytest tests/integration -v
 
 - **Corrected files do not remove rows.** Re-uploading a corrected file for the same custodian and date updates the rows it contains, but a holding that was in the old file and is missing from the new one stays in the database. Replacing the whole snapshot in one transaction is planned after Module 4.
 - **Idempotency keys never expire, and jobs created before access control have no owner.** Stored keys and responses are kept forever, and jobs uploaded before `job_access` existed are visible to nobody. An expiry sweep and a backfill migration are planned. If two requests race on the same file without the same key, the losing request gets the existing job but its key's response is not stored, so a retry with that key is processed again (with the same result).
+- **A failed sweep delays its jobs by up to two minutes.** The sweeper stamps `enqueued_at` and commits before putting jobs on the queue. If Redis fails part-way, the jobs it could not enqueue keep their stamp and are picked up again only after two minutes. While Redis is down nothing can be enqueued anyway, so clearing the stamps would add another failure path for little gain.
 - **Processing order is not enforced across jobs.** With more than one worker, an original file can finish after its correction and overwrite the corrected values. Recording which upload each holding came from, and only letting newer uploads overwrite it, is planned with the snapshot replacement above.
 - **Files uploaded before the jobs table have no job row.** Re-uploading one of them is treated as new work and fails in the worker on the documents hash. A data migration will create `done` jobs for existing documents.
 

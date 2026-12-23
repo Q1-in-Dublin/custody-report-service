@@ -76,7 +76,9 @@ RETRY_JOB = text("""
     SET status = 'pending',
         error = :error,
         lease_expires_at = NULL,
-        run_after = now() + make_interval(secs => :delay_seconds)
+        run_after = now() + make_interval(secs => :delay_seconds),
+        enqueued_at = NULL
+      
     WHERE id = :id AND status = 'processing' AND attempts = :attempt
 """)
 
