@@ -117,6 +117,17 @@ def make_old(session, job_id):
     )
 
 
+def make_enqueued_long_ago(session, job_id):
+    session.execute(
+        text("""
+            UPDATE jobs
+            SET enqueued_at = now() - interval '10 minutes'
+            WHERE id = :id
+        """),
+        {"id": job_id},
+    )
+
+
 def test_retry_waits_until_run_after(session):
     job_id = jobs_repo.insert_job(session, JOB)
     attempt = jobs_repo.claim_job(session, job_id, LEASE)
@@ -147,6 +158,49 @@ def test_find_stuck_jobs(session):
     jobs_repo.claim_job(session, dead, LEASE)
     expire_lease(session, dead)
 
-    stuck = jobs_repo.find_stuck_jobs(session, grace_seconds=60, limit=10)
+    stuck = jobs_repo.find_stuck_jobs(
+        session, grace_seconds=60, requeue_seconds=120, limit=10
+    )
 
     assert stuck == [lost, dead]
+
+
+def test_sweep_does_not_requeue_a_job_it_just_enqueued(session):
+    lost = new_job(session, "c")
+    make_old(session, lost)
+
+    first = jobs_repo.find_stuck_jobs(session, 60, 120, 10)
+    assert first == [lost]
+
+    second = jobs_repo.find_stuck_jobs(session, 60, 120, 10)
+    assert second == []
+
+    make_enqueued_long_ago(session, lost)
+    third = jobs_repo.find_stuck_jobs(session, 60, 120, 10)
+    assert third == [lost]
+
+
+def test_claim_clears_enqueued_at(session):
+    lost = new_job(session, "c")
+    make_old(session, lost)
+    jobs_repo.find_stuck_jobs(session, 60, 120, 10)
+
+    jobs_repo.claim_job(session, lost, LEASE)
+    enqueued_at = session.execute(
+        text("SELECT enqueued_at FROM jobs WHERE id = :id"), {"id": lost}
+    ).scalar_one()
+
+    assert enqueued_at is None
+
+
+def test_retry_clears_enqueued_at(session):
+    lost = new_job(session, "c")
+    attempt = jobs_repo.claim_job(session, lost, LEASE)
+    session.execute(
+        text("UPDATE jobs SET enqueued_at = now() WHERE id = :id"), {"id": lost}
+    )
+    jobs_repo.retry_job(session, lost, attempt, 30, "boom")
+    enqueued_at = session.execute(
+        text("SELECT enqueued_at FROM jobs WHERE id = :id"), {"id": lost}
+    ).scalar_one()
+    assert enqueued_at is None

@@ -43,7 +43,8 @@ CLAIM_JOB = text("""
         started_at = now(),
         attempts = attempts + 1,
         lease_expires_at = now() + make_interval(secs => :lease_seconds),
-        run_after = NULL
+        run_after = NULL,
+        enqueued_at = NULL
     WHERE id = :id
       AND (
             (status = 'pending' AND (run_after IS NULL OR run_after <= now()))
@@ -53,13 +54,21 @@ CLAIM_JOB = text("""
 """)
 
 FIND_STUCK_JOBS = text("""
-    SELECT id FROM jobs
-    WHERE (status = 'pending' AND run_after IS NULL
-           AND created_at < now() - make_interval(secs => :grace_seconds))
-       OR (status = 'pending' AND run_after <= now())
-       OR (status = 'processing' AND lease_expires_at < now())
-    ORDER BY id
-    LIMIT :limit
+    UPDATE jobs
+    SET enqueued_at = now()
+    WHERE id IN (
+        SELECT id FROM jobs
+        WHERE ((status = 'pending' AND run_after IS NULL
+                AND created_at < now() - make_interval(secs => :grace_seconds))
+            OR (status = 'pending' AND run_after <= now())
+            OR (status = 'processing' AND lease_expires_at < now()))
+          AND (enqueued_at IS NULL
+               OR enqueued_at < now() - make_interval(secs => :requeue_seconds))
+        ORDER BY id
+        LIMIT :limit
+        FOR UPDATE SKIP LOCKED
+    )
+    RETURNING id
 """)
 
 RETRY_JOB = text("""
@@ -67,7 +76,9 @@ RETRY_JOB = text("""
     SET status = 'pending',
         error = :error,
         lease_expires_at = NULL,
-        run_after = now() + make_interval(secs => :delay_seconds)
+        run_after = now() + make_interval(secs => :delay_seconds),
+        enqueued_at = NULL
+      
     WHERE id = :id AND status = 'processing' AND attempts = :attempt
 """)
 
@@ -123,11 +134,18 @@ def get_job_by_sha256(session: Session, sha256: str) -> dict | None:
     return dict(row) if row else None
 
 
-def find_stuck_jobs(session: Session, grace_seconds: int, limit: int) -> list[int]:
+def find_stuck_jobs(
+    session: Session, grace_seconds: int, requeue_seconds: int, limit: int
+) -> list[int]:
     rows = session.execute(
-        FIND_STUCK_JOBS, {"grace_seconds": grace_seconds, "limit": limit}
+        FIND_STUCK_JOBS,
+        {
+            "grace_seconds": grace_seconds,
+            "requeue_seconds": requeue_seconds,
+            "limit": limit,
+        },
     )
-    return [row.id for row in rows]
+    return sorted(row.id for row in rows)
 
 
 def retry_job(
