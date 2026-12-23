@@ -93,6 +93,16 @@ HAS_ACCESS = text("""
     WHERE job_id = :job_id AND api_key_id = :api_key_id
 """)
 
+FIND_WEBHOOK_TARGETS = text("""
+    SELECT k.id, k.webhook_url, k.webhook_secret
+    FROM job_access a
+    JOIN api_keys k ON k.id = a.api_key_id
+    WHERE a.job_id = :job_id
+      AND k.webhook_url IS NOT NULL
+      AND k.revoked_at IS NULL
+    ORDER BY k.id
+""")
+
 
 def insert_job(session: Session, job: dict) -> int:
     return session.execute(INSERT_JOB, job).one().id
@@ -172,3 +182,8 @@ def has_access(session: Session, job_id: int, api_key_id: int) -> bool:
         HAS_ACCESS, {"job_id": job_id, "api_key_id": api_key_id}
     ).first()
     return row is not None
+
+
+def find_webhook_targets(session: Session, job_id: int) -> list[dict]:
+    rows = session.execute(FIND_WEBHOOK_TARGETS, {"job_id": job_id}).mappings()
+    return [dict(row) for row in rows]
