@@ -1,6 +1,13 @@
 import hashlib
 import hmac
 import json
+import logging
+import time
+
+import httpx
+
+logger = logging.getLogger(__name__)
+TIMEOUT_SECONDS = 5
 
 
 def serialize(payload: dict) -> str:
@@ -15,3 +22,23 @@ def sign(secret: str, timestamp: int, body: str) -> str:
 def verify(secret: str, timestamp: int, body: str, signature: str) -> bool:
     expected = sign(secret, timestamp, body)
     return hmac.compare_digest(expected, signature)
+
+
+def send_webhook(url: str, secret: str, payload: dict) -> bool:
+    body = serialize(payload)
+    timestamp = int(time.time())
+    headers = {
+        "Content-Type": "application/json",
+        "X-Webhook-Timestamp": str(timestamp),
+        "X-Webhook-Signature": sign(secret, timestamp, body),
+    }
+    try:
+        response = httpx.post(
+            url, content=body, headers=headers, timeout=TIMEOUT_SECONDS
+        )
+    except httpx.HTTPError as exc:
+        logger.warning("webhook to %s failed: %s", url, exc)
+        return False
+    if not response.is_success:
+        logger.warning("webhook to %s returned %s", url, response.status_code)
+    return response.is_success
