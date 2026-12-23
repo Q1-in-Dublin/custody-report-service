@@ -6,7 +6,7 @@ import time
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from custody_report_service import storage
+from custody_report_service import storage, webhooks
 from custody_report_service.errors import (
     DocumentConflictError,
     IdempotencyKeyInUseError,
@@ -127,6 +127,8 @@ def process_upload(session: Session, job_id: int) -> None:
             time.perf_counter() - started,
         )
         _handle_failure(session, job_id, attempt, exc)
+    else:
+        _notify(session, job_id, "done")
 
 
 def _load_job(session: Session, job: dict) -> int:
@@ -163,7 +165,8 @@ def _handle_failure(
     session: Session, job_id: int, attempt: int, exc: Exception
 ) -> None:
     error = _public_error(exc)
-    if isinstance(exc, InvalidFileFormatError) or attempt >= MAX_ATTEMPTS:
+    finished = isinstance(exc, InvalidFileFormatError) or attempt >= MAX_ATTEMPTS
+    if finished:
         jobs_repo.fail_job(session, job_id, attempt, error)
         logger.error("job %s attempt %s failed permanently: %s", job_id, attempt, error)
 
@@ -174,6 +177,16 @@ def _handle_failure(
             "job %s attempt %s will retry in %ss: %s", job_id, attempt, delay, error
         )
     session.commit()
+    if finished:
+        _notify(session, job_id, "failed", error)
+
+
+def _notify(
+    session: Session, job_id: int, status: str, error: str | None = None
+) -> None:
+    payload = {"job_id": job_id, "status": status, "error": error}
+    for target in jobs_repo.find_webhook_targets(session, job_id):
+        webhooks.send_webhook(target["webhook_url"], target["webhook_secret"], payload)
 
 
 def sweep_stuck_jobs(session: Session) -> int:
@@ -190,11 +203,11 @@ def sweep_stuck_jobs(session: Session) -> int:
     return len(job_ids)
 
 
-def get_job(session: Session, job_id: int, api_key_id: int) -> dict:  # ← 바뀜
+def get_job(session: Session, job_id: int, api_key_id: int) -> dict:
     job = jobs_repo.get_job(session, job_id)
-    if job is None or not jobs_repo.has_access(session, job_id, api_key_id):  # ← 바뀜
+    if job is None or not jobs_repo.has_access(session, job_id, api_key_id):
         raise JobNotFoundError(f"job {job_id} not found")
-    rows_loaded = job.pop("rows_loaded")  # ← 여기부터 그대로
+    rows_loaded = job.pop("rows_loaded")
     rows_skipped = job.pop("rows_skipped")
     skipped = job.pop("skipped")
 

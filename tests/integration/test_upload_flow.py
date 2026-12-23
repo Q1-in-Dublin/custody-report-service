@@ -30,6 +30,9 @@ BNY_CSV = b"isin_code,as_of,shares,px,ccy\nUS0378331005,20261130,1500,101.25,USD
 
 CITI_ID = 2  # Migration seed order: Pershing=1, Citi=2, BNY=3
 
+HOOK_URL = "https://client.example/hook"
+HOOK_SECRET = "not-a-real-webhook-secret"
+
 
 def upload_and_wait(client, content, custodian="Citi", filename="f.csv"):
     response = upload(client, content, custodian, filename)
@@ -279,3 +282,56 @@ def test_another_key_cannot_read_a_job_it_did_not_upload(client, issue_key):
     response = post_csv(client, CITI_CSV)
 
     assert client.get(response.headers["Location"], headers=other).status_code == 404
+
+
+def capture_webhooks(connection, monkeypatch):
+    connection.execute(
+        text("UPDATE api_keys SET webhook_url = :url, webhook_secret = :secret"),
+        {"url": HOOK_URL, "secret": HOOK_SECRET},
+    )
+    sent = []
+
+    def fake_send(url, secret, payload):
+        sent.append((url, secret, payload))
+        return True
+
+    monkeypatch.setattr(uploads_service.webhooks, "send_webhook", fake_send)
+    return sent
+
+
+def test_done_job_sends_a_webhook(client, connection, monkeypatch):
+    sent = capture_webhooks(connection, monkeypatch)
+
+    _, job = upload_and_wait(client, CITI_CSV, filename="hook.csv")
+
+    assert sent == [
+        (HOOK_URL, HOOK_SECRET, {"job_id": job["id"], "status": "done", "error": None})
+    ]
+
+
+def test_retry_does_not_send_a_webhook(client, connection, monkeypatch):
+    sent = capture_webhooks(connection, monkeypatch)
+    make_storage_flaky(monkeypatch, failures=1)
+
+    upload(client, CITI_CSV, filename="hook.csv")
+
+    assert sent == []
+
+
+def test_final_failure_sends_a_webhook_with_a_safe_error(
+    client, connection, monkeypatch
+):
+    sent = capture_webhooks(connection, monkeypatch)
+    monkeypatch.setattr(uploads_service, "MAX_ATTEMPTS", 1)
+    make_storage_flaky(monkeypatch, failures=1)
+
+    response = upload(client, CITI_CSV, filename="hook.csv")
+    job_id = response.json()["job_id"]
+
+    assert sent == [
+        (
+            HOOK_URL,
+            HOOK_SECRET,
+            {"job_id": job_id, "status": "failed", "error": "internal error"},
+        )
+    ]
