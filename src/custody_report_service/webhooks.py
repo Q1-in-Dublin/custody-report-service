@@ -39,12 +39,14 @@ def send_webhook(url: str, secret: str, payload: dict) -> bool:
         "X-Webhook-Signature": sign(secret, timestamp, body),
     }
     try:
-        response = httpx.post(
-            url, content=body, headers=headers, timeout=TIMEOUT_SECONDS
-        )
+        with httpx.stream(
+            "POST", url, content=body, headers=headers, timeout=TIMEOUT_SECONDS
+        ) as response:
+            ok = response.is_success
+            status = response.status_code
     except httpx.HTTPError as exc:
         logger.warning("webhook to %s failed: %s", url, exc)
         return False
-    if not response.is_success:
-        logger.warning("webhook to %s returned %s", url, response.status_code)
-    return response.is_success
+    if not ok:
+        logger.warning("webhook to %s returned %s", url, status)
+    return ok

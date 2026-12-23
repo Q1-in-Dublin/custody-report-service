@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+
 import httpx
 
 from custody_report_service import webhooks
@@ -6,16 +8,19 @@ from custody_report_service.webhooks import send_webhook, serialize, sign, verif
 SECRET = "not-a-real-secret"
 
 
-def fake_post(status_code=200, error=None):
+def fake_stream(status_code=200, error=None):
     sent = {}
 
-    def post(url, content, headers, timeout):
-        sent.update(url=url, content=content, headers=headers, timeout=timeout)
+    @contextmanager
+    def stream(method, url, content, headers, timeout):
+        sent.update(
+            method=method, url=url, content=content, headers=headers, timeout=timeout
+        )
         if error is not None:
             raise error
-        return httpx.Response(status_code)
+        yield httpx.Response(status_code)
 
-    return post, sent
+    return stream, sent
 
 
 def test_serialize_ignores_key_order():
@@ -50,26 +55,27 @@ def test_verify_rejects_a_wrong_secret():
 
 
 def test_send_webhook_posts_a_signed_body(monkeypatch):
-    post, sent = fake_post(200)
-    monkeypatch.setattr(webhooks.httpx, "post", post)
+    post, sent = fake_stream(200)
+    monkeypatch.setattr(webhooks.httpx, "stream", post)
 
     ok = send_webhook("https://a.example/hook", SECRET, {"job_id": 7, "status": "done"})
 
     assert ok is True
+    assert sent["method"] == "POST"
     ts = int(sent["headers"]["X-Webhook-Timestamp"])
     assert verify(SECRET, ts, sent["content"], sent["headers"]["X-Webhook-Signature"])
     assert sent["timeout"] == webhooks.TIMEOUT_SECONDS
 
 
 def test_send_webhook_returns_false_on_server_error(monkeypatch):
-    post, _ = fake_post(500)
-    monkeypatch.setattr(webhooks.httpx, "post", post)
+    post, _ = fake_stream(500)
+    monkeypatch.setattr(webhooks.httpx, "stream", post)
 
     assert send_webhook("https://a.example/hook", SECRET, {"job_id": 7}) is False
 
 
 def test_send_webhook_returns_false_when_unreachable(monkeypatch):
-    post, _ = fake_post(error=httpx.ConnectError("connection refused"))
-    monkeypatch.setattr(webhooks.httpx, "post", post)
+    post, _ = fake_stream(error=httpx.ConnectError("connection refused"))
+    monkeypatch.setattr(webhooks.httpx, "stream", post)
 
     assert send_webhook("https://a.example/hook", SECRET, {"job_id": 7}) is False
