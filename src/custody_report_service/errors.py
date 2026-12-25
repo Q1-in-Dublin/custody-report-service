@@ -56,3 +56,13 @@ class IdempotencyKeyInUseError(Exception):
     """A request with this Idempotency-Key is still being processed. Mapped to 409."""
 
     code = "idempotency_key_in_use"
+
+
+class RateLimitedError(Exception):
+    """The API key sent too many requests. Mapped to HTTP 429."""
+
+    code = "rate_limited"
+
+    def __init__(self, retry_after: int):
+        super().__init__("Too many requests")
+        self.retry_after = retry_after

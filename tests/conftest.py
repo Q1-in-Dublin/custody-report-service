@@ -18,6 +18,13 @@ class FakeRedis:
     def incr(self, key):
         self.data[key] = int(self.data.get(key, 0)) + 1
 
+    def eval(self, script, numkeys, key, capacity, refill):
+        used = self.data.get(key, 0)
+        if used >= capacity:
+            return [0, 1]
+        self.data[key] = used + 1
+        return [1, 0]
+
 
 @pytest.fixture(autouse=True)
 def fake_redis(monkeypatch):
