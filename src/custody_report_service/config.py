@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     storage_secret_key: SecretStr
     storage_bucket: str = "documents"
     redis_url: SecretStr
+    rate_limit_capacity: int = Field(default=60, gt=0)
+    rate_limit_refill_per_second: float = Field(default=1, gt=0)
 
 
 @lru_cache
