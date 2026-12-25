@@ -6,12 +6,18 @@ from rq import Queue
 from custody_report_service.config import get_settings
 
 QUEUE_NAME = "uploads"
+REDIS_TIMEOUT_SECONDS = 0.2
+REDIS_CONNECT_TIMEOUT_SECONDS = 0.2
 
 
 @lru_cache
 def get_redis() -> Redis:
     url = get_settings().redis_url.get_secret_value()
-    return Redis.from_url(url)
+    return Redis.from_url(
+        url,
+        socket_timeout=REDIS_TIMEOUT_SECONDS,
+        socket_connect_timeout=REDIS_CONNECT_TIMEOUT_SECONDS,
+    )
 
 
 def get_queue() -> Queue:
