@@ -44,3 +44,47 @@ def claim_deliveries(session: Session, lease_seconds: int, limit: int) -> list[d
         CLAIM_DELIVERIES, {"lease_seconds": lease_seconds, "limit": limit}
     ).mappings()
     return [dict(row) for row in rows]
+
+
+MARK_DELIVERED = text("""
+    UPDATE webhook_deliveries
+    SET status = 'delivered', delivered_at = now(), last_error = NULL
+    WHERE id = :id AND status = 'pending' AND attempts = :attempts
+""")
+
+MARK_RETRY = text("""
+    UPDATE webhook_deliveries
+    SET next_attempt_at = now() + make_interval(secs => :delay_seconds),
+        last_error = :error
+    WHERE id = :id AND status = 'pending' AND attempts = :attempts
+""")
+
+MARK_FAILED = text("""
+    UPDATE webhook_deliveries
+    SET status = 'failed', last_error = :error
+    WHERE id = :id AND status = 'pending' AND attempts = :attempts
+""")
+
+
+def mark_delivered(session: Session, delivery_id: int, attempts: int) -> None:
+    session.execute(MARK_DELIVERED, {"id": delivery_id, "attempts": attempts})
+
+
+def mark_retry(
+    session: Session, delivery_id: int, attempts: int, delay_seconds: int, error: str
+) -> None:
+    session.execute(
+        MARK_RETRY,
+        {
+            "id": delivery_id,
+            "attempts": attempts,
+            "delay_seconds": delay_seconds,
+            "error": error,
+        },
+    )
+
+
+def mark_failed(session: Session, delivery_id: int, attempts: int, error: str) -> None:
+    session.execute(
+        MARK_FAILED, {"id": delivery_id, "attempts": attempts, "error": error}
+    )

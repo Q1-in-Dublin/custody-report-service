@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from custody_report_service import storage
 from custody_report_service.repositories import idempotency as idempotency_repo
 from custody_report_service.repositories import jobs as jobs_repo
+from custody_report_service.services import deliveries as deliveries_service
 from custody_report_service.services import uploads as uploads_service
 
 CITI_CSV = (
@@ -461,3 +462,20 @@ def test_claimed_delivery_is_not_claimed_again(client, connection, monkeypatch):
     assert len(first) == 1
     assert first[0]["attempts"] == 1
     assert second == []
+
+
+def deliver(connection):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        return deliveries_service.deliver_due(s)
+
+
+def test_deliverer_marks_a_sent_delivery(client, connection, monkeypatch):
+    sent = capture_webhooks(connection, monkeypatch)
+    upload_and_wait(client, CITI_CSV, filename="deliver.csv")
+    sent.clear()
+
+    handled = deliver(connection)
+
+    assert handled == 1
+    assert len(sent) == 1
+    assert find_deliveries(connection)[0].status == "delivered"
