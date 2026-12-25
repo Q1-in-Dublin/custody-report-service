@@ -6,7 +6,7 @@ import time
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from custody_report_service import storage, webhooks
+from custody_report_service import storage
 from custody_report_service.errors import (
     DocumentConflictError,
     IdempotencyKeyInUseError,
@@ -18,6 +18,7 @@ from custody_report_service.errors import (
 from custody_report_service.formats import FORMATS
 from custody_report_service.normalize import normalize
 from custody_report_service.queue import get_queue
+from custody_report_service.repositories import deliveries as deliveries_repo
 from custody_report_service.repositories import documents as documents_repo
 from custody_report_service.repositories import idempotency as idempotency_repo
 from custody_report_service.repositories import jobs as jobs_repo
@@ -111,6 +112,8 @@ def process_upload(session: Session, job_id: int) -> None:
                 time.perf_counter() - started,
             )
             return
+        payload = {"job_id": job_id, "status": "done", "error": None}
+        deliveries_repo.record_deliveries(session, job_id, payload)
         session.commit()
         logger.info(
             "job %s attempt %s done in %.2fs",
@@ -127,8 +130,6 @@ def process_upload(session: Session, job_id: int) -> None:
             time.perf_counter() - started,
         )
         _handle_failure(session, job_id, attempt, exc)
-    else:
-        _notify(session, job_id, "done")
 
 
 def _load_job(session: Session, job: dict) -> int:
@@ -169,6 +170,9 @@ def _handle_failure(
     notify = False
     if finished:
         notify = jobs_repo.fail_job(session, job_id, attempt, error)
+        if notify:
+            payload = {"job_id": job_id, "status": "failed", "error": error}
+            deliveries_repo.record_deliveries(session, job_id, payload)
         logger.error("job %s attempt %s failed permanently: %s", job_id, attempt, error)
     else:
         delay = _retry_delay(attempt)
@@ -177,34 +181,6 @@ def _handle_failure(
             "job %s attempt %s will retry in %ss: %s", job_id, attempt, delay, error
         )
     session.commit()
-    if notify:
-        _notify(session, job_id, "failed", error)
-
-
-def _notify(
-    session: Session, job_id: int, status: str, error: str | None = None
-) -> None:
-    try:
-        targets = jobs_repo.find_webhook_targets(session, job_id)
-    except Exception as exc:
-        logger.error(
-            "job %s: could not load webhook targets: %s", job_id, type(exc).__name__
-        )
-        return
-
-    payload = {"job_id": job_id, "status": status, "error": error}
-    for target in targets:
-        try:
-            webhooks.send_webhook(
-                target["webhook_url"], target["webhook_secret"], payload
-            )
-        except Exception as exc:
-            logger.error(
-                "job %s: webhook to key %s raised %s",
-                job_id,
-                target["id"],
-                type(exc).__name__,
-            )
 
 
 def sweep_stuck_jobs(session: Session) -> int:

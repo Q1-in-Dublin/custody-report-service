@@ -75,11 +75,19 @@ services:
     sweeper:
         <<: *app
         command: ['custody-report', 'sweep']
+        restart: unless-stopped
         depends_on:
             migrate:
                 condition: service_completed_successfully
             redis:
                 condition: service_healthy
+    deliverer:
+        <<: *app
+        command: ['custody-report', 'deliver']
+        restart: unless-stopped
+        depends_on:
+            migrate:
+                condition: service_completed_successfully
 volumes:
     docpg-data:
     storage-data:

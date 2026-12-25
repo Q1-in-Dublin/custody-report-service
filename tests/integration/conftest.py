@@ -26,7 +26,7 @@ def engine():
         conn.execute(
             text(
                 "TRUNCATE holdings, documents, api_keys, jobs, "
-                "job_access, idempotency_keys RESTART IDENTITY"
+                "job_access, idempotency_keys, webhook_deliveries RESTART IDENTITY"
             )
         )
 
