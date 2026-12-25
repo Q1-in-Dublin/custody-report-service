@@ -18,6 +18,7 @@ from custody_report_service.errors import (
 from custody_report_service.formats import FORMATS
 from custody_report_service.normalize import normalize
 from custody_report_service.queue import get_queue
+from custody_report_service.repositories import deliveries as deliveries_repo
 from custody_report_service.repositories import documents as documents_repo
 from custody_report_service.repositories import idempotency as idempotency_repo
 from custody_report_service.repositories import jobs as jobs_repo
@@ -111,6 +112,8 @@ def process_upload(session: Session, job_id: int) -> None:
                 time.perf_counter() - started,
             )
             return
+        payload = {"job_id": job_id, "status": "done", "error": None}
+        deliveries_repo.record_deliveries(session, job_id, payload)
         session.commit()
         logger.info(
             "job %s attempt %s done in %.2fs",
@@ -169,6 +172,9 @@ def _handle_failure(
     notify = False
     if finished:
         notify = jobs_repo.fail_job(session, job_id, attempt, error)
+        if notify:
+            payload = {"job_id": job_id, "status": "failed", "error": error}
+            deliveries_repo.record_deliveries(session, job_id, payload)
         logger.error("job %s attempt %s failed permanently: %s", job_id, attempt, error)
     else:
         delay = _retry_delay(attempt)
