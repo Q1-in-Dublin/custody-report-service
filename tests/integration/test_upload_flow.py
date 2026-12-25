@@ -479,3 +479,27 @@ def test_deliverer_marks_a_sent_delivery(client, connection, monkeypatch):
     assert handled == 1
     assert len(sent) == 1
     assert find_deliveries(connection)[0].status == "delivered"
+
+
+def test_deliverer_retries_a_failed_send(client, connection, monkeypatch):
+    capture_webhooks(connection, monkeypatch)
+    upload_and_wait(client, CITI_CSV, filename="retry.csv")
+    monkeypatch.setattr(
+        deliveries_service.webhooks, "send_webhook", lambda *args: False
+    )
+
+    deliver(connection)
+
+    assert find_deliveries(connection)[0].status == "pending"
+
+
+def test_deliverer_does_not_send_to_a_revoked_key(client, connection, monkeypatch):
+    sent = capture_webhooks(connection, monkeypatch)
+    upload_and_wait(client, CITI_CSV, filename="revoked.csv")
+    sent.clear()
+    connection.execute(text("UPDATE api_keys SET revoked_at = now()"))
+
+    deliver(connection)
+
+    assert sent == []
+    assert find_deliveries(connection)[0].status == "failed"
