@@ -21,6 +21,7 @@ jobs:
         services:
             postgres:
                 image: postgres:17
+
                 env:
                     POSTGRES_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
                     POSTGRES_DB: docpipeline_test
@@ -28,6 +29,15 @@ jobs:
                     - 5432:5432
                 options: >-
                     --health-cmd "pg_isready -U postgres"
+                    --health-interval 2s
+                    --health-timeout 3s
+                    --health-retries 15
+            redis:
+                image: redis:8
+                ports:
+                    - 6379:6379
+                options: >-
+                    --health-cmd "redis-cli ping"
                     --health-interval 2s
                     --health-timeout 3s
                     --health-retries 15
@@ -39,6 +49,7 @@ jobs:
             DOC_STORAGE_ACCESS_KEY: ci
             DOC_STORAGE_SECRET_KEY: ci-secret
             DOC_REDIS_URL: redis://localhost:6479/0
+            TEST_REDIS_URL: redis://localhost:6379/15
 
         steps:
             - uses: actions/checkout@v5
