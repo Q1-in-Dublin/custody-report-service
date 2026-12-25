@@ -13,7 +13,7 @@ from custody_report_service.errors import (
     PermissionDeniedError,
     RateLimitedError,
 )
-from custody_report_service.queue import get_redis
+from custody_report_service.queue import get_fast_redis
 from custody_report_service.ratelimit import take_token
 from custody_report_service.repositories import api_keys as api_keys_repo
 
@@ -37,7 +37,7 @@ def get_api_key(
 
 def enforce_rate_limit(
     key: Annotated[dict, Depends(get_api_key)],
-    redis: Annotated[Redis, Depends(get_redis)],
+    redis: Annotated[Redis, Depends(get_fast_redis)],
 ) -> dict:
     settings = get_settings()
     allowed, retry_after = take_token(

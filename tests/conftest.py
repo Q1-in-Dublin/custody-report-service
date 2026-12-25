@@ -1,7 +1,7 @@
 import pytest
 
 from custody_report_service.api import app
-from custody_report_service.queue import get_redis
+from custody_report_service.queue import get_fast_redis
 from custody_report_service.services import uploads as uploads_service
 
 
@@ -30,7 +30,7 @@ class FakeRedis:
 def fake_redis(monkeypatch):
     # Every test gets an empty cache and never touches a real Redis through it.
     fake = FakeRedis()
-    app.dependency_overrides[get_redis] = lambda: fake
+    app.dependency_overrides[get_fast_redis] = lambda: fake
     monkeypatch.setattr(uploads_service, "get_redis", lambda: fake)
     yield fake
-    app.dependency_overrides.pop(get_redis, None)
+    app.dependency_overrides.pop(get_fast_redis, None)

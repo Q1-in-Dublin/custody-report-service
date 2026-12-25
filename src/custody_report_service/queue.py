@@ -13,6 +13,13 @@ REDIS_CONNECT_TIMEOUT_SECONDS = 0.2
 @lru_cache
 def get_redis() -> Redis:
     url = get_settings().redis_url.get_secret_value()
+    return Redis.from_url(url)
+
+
+@lru_cache
+def get_fast_redis() -> Redis:
+    """For optional work on the request path: give up quickly and carry on."""
+    url = get_settings().redis_url.get_secret_value()
     return Redis.from_url(
         url,
         socket_timeout=REDIS_TIMEOUT_SECONDS,
