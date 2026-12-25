@@ -6,7 +6,7 @@ import time
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from custody_report_service import storage, webhooks
+from custody_report_service import storage
 from custody_report_service.errors import (
     DocumentConflictError,
     IdempotencyKeyInUseError,
@@ -130,8 +130,6 @@ def process_upload(session: Session, job_id: int) -> None:
             time.perf_counter() - started,
         )
         _handle_failure(session, job_id, attempt, exc)
-    else:
-        _notify(session, job_id, "done")
 
 
 def _load_job(session: Session, job: dict) -> int:
@@ -183,34 +181,6 @@ def _handle_failure(
             "job %s attempt %s will retry in %ss: %s", job_id, attempt, delay, error
         )
     session.commit()
-    if notify:
-        _notify(session, job_id, "failed", error)
-
-
-def _notify(
-    session: Session, job_id: int, status: str, error: str | None = None
-) -> None:
-    try:
-        targets = jobs_repo.find_webhook_targets(session, job_id)
-    except Exception as exc:
-        logger.error(
-            "job %s: could not load webhook targets: %s", job_id, type(exc).__name__
-        )
-        return
-
-    payload = {"job_id": job_id, "status": status, "error": error}
-    for target in targets:
-        try:
-            webhooks.send_webhook(
-                target["webhook_url"], target["webhook_secret"], payload
-            )
-        except Exception as exc:
-            logger.error(
-                "job %s: webhook to key %s raised %s",
-                job_id,
-                target["id"],
-                type(exc).__name__,
-            )
 
 
 def sweep_stuck_jobs(session: Session) -> int:

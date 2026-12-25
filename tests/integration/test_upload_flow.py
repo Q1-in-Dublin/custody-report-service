@@ -297,14 +297,16 @@ def capture_webhooks(connection, monkeypatch):
         sent.append((url, secret, payload))
         return True
 
-    monkeypatch.setattr(uploads_service.webhooks, "send_webhook", fake_send)
+    monkeypatch.setattr(deliveries_service.webhooks, "send_webhook", fake_send)
     return sent
 
 
 def test_done_job_sends_a_webhook(client, connection, monkeypatch):
     sent = capture_webhooks(connection, monkeypatch)
-
     _, job = upload_and_wait(client, CITI_CSV, filename="hook.csv")
+
+    assert sent == []  # the worker only records; it never sends
+    deliver(connection)
 
     assert sent == [
         (HOOK_URL, HOOK_SECRET, {"job_id": job["id"], "status": "done", "error": None})
@@ -316,6 +318,7 @@ def test_retry_does_not_send_a_webhook(client, connection, monkeypatch):
     make_storage_flaky(monkeypatch, failures=1)
 
     upload(client, CITI_CSV, filename="hook.csv")
+    deliver(connection)
 
     assert sent == []
 
@@ -329,6 +332,7 @@ def test_final_failure_sends_a_webhook_with_a_safe_error(
 
     response = upload(client, CITI_CSV, filename="hook.csv")
     job_id = response.json()["job_id"]
+    deliver(connection)
 
     assert sent == [
         (
@@ -339,24 +343,8 @@ def test_final_failure_sends_a_webhook_with_a_safe_error(
     ]
 
 
-def test_late_failure_from_a_stale_worker_sends_no_webhook(
-    client, connection, monkeypatch
-):
-    sent = capture_webhooks(connection, monkeypatch)
-    monkeypatch.setattr(uploads_service, "MAX_ATTEMPTS", 1)
-    make_storage_flaky(monkeypatch, failures=1)
-    monkeypatch.setattr(jobs_repo, "fail_job", lambda *args, **kwargs: False)
-
-    upload(client, CITI_CSV, filename="stale.csv")
-
-    assert sent == []
-
-
 def test_one_failing_webhook_does_not_stop_the_others(client, connection, monkeypatch):
-    connection.execute(
-        text("UPDATE api_keys SET webhook_url = :url, webhook_secret = :secret"),
-        {"url": HOOK_URL, "secret": HOOK_SECRET},
-    )
+    capture_webhooks(connection, monkeypatch)
     connection.execute(
         text(
             "INSERT INTO api_keys (name, key_hash, scopes, webhook_url, webhook_secret)"
@@ -364,15 +352,6 @@ def test_one_failing_webhook_does_not_stop_the_others(client, connection, monkey
         ),
         {"hash": "b" * 64, "url": "https://second.example/hook", "secret": HOOK_SECRET},
     )
-    calls = []
-
-    def flaky_send(url, secret, payload):
-        calls.append(url)
-        if url == HOOK_URL:
-            raise httpx.InvalidURL("broken")
-        return True
-
-    monkeypatch.setattr(uploads_service.webhooks, "send_webhook", flaky_send)
     response = upload(client, CITI_CSV, filename="isolate.csv")
     job_id = response.json()["job_id"]
     connection.execute(
@@ -382,23 +361,23 @@ def test_one_failing_webhook_does_not_stop_the_others(client, connection, monkey
         ),
         {"job": job_id},
     )
-    calls.clear()
-
     with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
-        uploads_service._notify(s, job_id, "done")
+        uploads_service.deliveries_repo.record_deliveries(
+            s, job_id, {"job_id": job_id, "status": "done", "error": None}
+        )
+        s.commit()
+    calls = []
 
-    assert calls == [HOOK_URL, "https://second.example/hook"]
+    def flaky_send(url, secret, payload):
+        calls.append(url)
+        if url == HOOK_URL:
+            raise httpx.InvalidURL("broken")
+        return True
 
+    monkeypatch.setattr(deliveries_service.webhooks, "send_webhook", flaky_send)
 
-def test_webhook_lookup_failure_keeps_the_job_done(client, connection, monkeypatch):
-    def broken_lookup(session, job_id):
-        raise RuntimeError("database unavailable")
-
-    monkeypatch.setattr(jobs_repo, "find_webhook_targets", broken_lookup)
-
-    _, job = upload_and_wait(client, CITI_CSV, filename="lookup.csv")
-
-    assert job["status"] == "done"
+    assert deliver(connection) == 2
+    assert sorted(calls) == sorted([HOOK_URL, "https://second.example/hook"])
 
 
 def find_deliveries(connection):
@@ -472,7 +451,6 @@ def deliver(connection):
 def test_deliverer_marks_a_sent_delivery(client, connection, monkeypatch):
     sent = capture_webhooks(connection, monkeypatch)
     upload_and_wait(client, CITI_CSV, filename="deliver.csv")
-    sent.clear()
 
     handled = deliver(connection)
 
@@ -496,7 +474,6 @@ def test_deliverer_retries_a_failed_send(client, connection, monkeypatch):
 def test_deliverer_does_not_send_to_a_revoked_key(client, connection, monkeypatch):
     sent = capture_webhooks(connection, monkeypatch)
     upload_and_wait(client, CITI_CSV, filename="revoked.csv")
-    sent.clear()
     connection.execute(text("UPDATE api_keys SET revoked_at = now()"))
 
     deliver(connection)
