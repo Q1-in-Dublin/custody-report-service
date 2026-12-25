@@ -442,3 +442,22 @@ def test_job_is_not_done_if_recording_fails(client, connection, monkeypatch):
 
     assert job["status"] == "pending"
     assert client.get("/holdings").json()["total"] == 0
+
+
+def claim(connection):
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        rows = uploads_service.deliveries_repo.claim_deliveries(s, 60, 10)
+        s.commit()
+    return rows
+
+
+def test_claimed_delivery_is_not_claimed_again(client, connection, monkeypatch):
+    capture_webhooks(connection, monkeypatch)
+    upload_and_wait(client, CITI_CSV, filename="claim.csv")
+
+    first = claim(connection)
+    second = claim(connection)
+
+    assert len(first) == 1
+    assert first[0]["attempts"] == 1
+    assert second == []
