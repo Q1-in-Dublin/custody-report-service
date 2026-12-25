@@ -80,6 +80,12 @@ services:
                 condition: service_completed_successfully
             redis:
                 condition: service_healthy
+    deliverer:
+        <<: *app
+        command: ['custody-report', 'deliver']
+        depends_on:
+            migrate:
+                condition: service_completed_successfully
 volumes:
     docpg-data:
     storage-data:

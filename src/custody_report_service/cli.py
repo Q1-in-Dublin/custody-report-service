@@ -21,6 +21,7 @@ from custody_report_service.models import Holding
 from custody_report_service.pdf import write_holdings_pdf
 from custody_report_service.queue import get_queue, get_redis
 from custody_report_service.services import api_keys as api_keys_service
+from custody_report_service.services import deliveries as deliveries_service
 from custody_report_service.services import uploads as uploads_service
 
 app = typer.Typer()
@@ -124,6 +125,21 @@ def sweep(
     while True:
         with Session(get_engine()) as session:
             uploads_service.sweep_stuck_jobs(session)
+        if once:
+            break
+        time.sleep(interval)
+
+
+@app.command()
+def deliver(
+    interval: Annotated[int, typer.Option(help="Seconds between rounds")] = 5,
+    once: Annotated[bool, typer.Option(help="Run one round and exit")] = False,
+) -> None:
+    """Send recorded webhooks."""
+    logging.basicConfig(level=get_settings().log_level)
+    while True:
+        with Session(get_engine()) as session:
+            deliveries_service.deliver_due(session)
         if once:
             break
         time.sleep(interval)
