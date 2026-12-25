@@ -3,6 +3,9 @@ from decimal import Decimal
 
 import psycopg
 
+from custody_report_service import cache
+from custody_report_service.queue import get_redis
+
 logger = logging.getLogger(__name__)
 
 
@@ -26,5 +29,5 @@ if __name__ == "__main__":
     holdings = generate_holdings(rows=50, seed=42)
     with Session(get_engine()) as session:
         upserted = holdings_service.load_holdings(session, holdings)
-
+    cache.bump_version(get_redis())
     print(f"Upserted {upserted} of {len(holdings)}")

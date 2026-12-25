@@ -6,7 +6,7 @@ import time
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from custody_report_service import storage
+from custody_report_service import cache, storage
 from custody_report_service.errors import (
     DocumentConflictError,
     IdempotencyKeyInUseError,
@@ -17,7 +17,7 @@ from custody_report_service.errors import (
 )
 from custody_report_service.formats import FORMATS
 from custody_report_service.normalize import normalize
-from custody_report_service.queue import get_queue
+from custody_report_service.queue import get_queue, get_redis
 from custody_report_service.repositories import deliveries as deliveries_repo
 from custody_report_service.repositories import documents as documents_repo
 from custody_report_service.repositories import idempotency as idempotency_repo
@@ -115,6 +115,7 @@ def process_upload(session: Session, job_id: int) -> None:
         payload = {"job_id": job_id, "status": "done", "error": None}
         deliveries_repo.record_deliveries(session, job_id, payload)
         session.commit()
+        cache.bump_version(get_redis())
         logger.info(
             "job %s attempt %s done in %.2fs",
             job_id,

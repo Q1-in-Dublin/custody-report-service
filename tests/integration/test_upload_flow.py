@@ -9,6 +9,7 @@ from custody_report_service import storage
 from custody_report_service.repositories import idempotency as idempotency_repo
 from custody_report_service.repositories import jobs as jobs_repo
 from custody_report_service.services import deliveries as deliveries_service
+from custody_report_service.services import holdings as holdings_service
 from custody_report_service.services import uploads as uploads_service
 
 CITI_CSV = (
@@ -518,3 +519,22 @@ def test_key_revoked_during_a_round_is_not_sent_to(client, connection, monkeypat
 
     assert deliver(connection) == 2
     assert calls == [HOOK_URL]
+
+
+def test_upload_invalidates_cached_list(client):
+    assert client.get("/holdings").json()["total"] == 0
+
+    upload_and_wait(client, CITI_CSV, filename="citi.csv")
+
+    assert client.get("/holdings").json()["total"] == 1
+
+
+def test_repeated_list_is_served_from_cache(client, monkeypatch):
+    first = client.get("/holdings").json()
+
+    def fail(*args):
+        raise AssertionError("should not query the database")
+
+    monkeypatch.setattr(holdings_service, "get_holdings_page", fail)
+
+    assert client.get("/holdings").json() == first
