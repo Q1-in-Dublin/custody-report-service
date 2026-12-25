@@ -1,0 +1,29 @@
+import pytest
+
+from custody_report_service.api import app
+from custody_report_service.queue import get_redis
+from custody_report_service.services import uploads as uploads_service
+
+
+class FakeRedis:
+    def __init__(self):
+        self.data = {}
+
+    def get(self, key):
+        return self.data.get(key)
+
+    def set(self, key, value, ex=None):
+        self.data[key] = value
+
+    def incr(self, key):
+        self.data[key] = int(self.data.get(key, 0)) + 1
+
+
+@pytest.fixture(autouse=True)
+def fake_redis(monkeypatch):
+    # Every test gets an empty cache and never touches a real Redis through it.
+    fake = FakeRedis()
+    app.dependency_overrides[get_redis] = lambda: fake
+    monkeypatch.setattr(uploads_service, "get_redis", lambda: fake)
+    yield fake
+    app.dependency_overrides.pop(get_redis, None)
