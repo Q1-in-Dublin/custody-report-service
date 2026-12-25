@@ -398,3 +398,47 @@ def test_webhook_lookup_failure_keeps_the_job_done(client, connection, monkeypat
     _, job = upload_and_wait(client, CITI_CSV, filename="lookup.csv")
 
     assert job["status"] == "done"
+
+
+def find_deliveries(connection):
+    return connection.execute(
+        text("SELECT job_id, status, payload FROM webhook_deliveries")
+    ).all()
+
+
+def test_done_job_records_a_delivery(client, connection, monkeypatch):
+    capture_webhooks(connection, monkeypatch)
+
+    _, job = upload_and_wait(client, CITI_CSV, filename="outbox.csv")
+
+    rows = find_deliveries(connection)
+    assert len(rows) == 1
+    assert rows[0].job_id == job["id"]
+    assert rows[0].status == "pending"
+    assert rows[0].payload["status"] == "done"
+
+
+def test_stale_worker_records_no_delivery(client, connection, monkeypatch):
+    capture_webhooks(connection, monkeypatch)
+    monkeypatch.setattr(uploads_service, "MAX_ATTEMPTS", 1)
+    make_storage_flaky(monkeypatch, failures=1)
+    monkeypatch.setattr(jobs_repo, "fail_job", lambda *args, **kwargs: False)
+
+    upload(client, CITI_CSV, filename="stale_outbox.csv")
+
+    assert find_deliveries(connection) == []
+
+
+def test_job_is_not_done_if_recording_fails(client, connection, monkeypatch):
+    def broken_record(session, job_id, payload):
+        raise RuntimeError("cannot record")
+
+    monkeypatch.setattr(
+        uploads_service.deliveries_repo, "record_deliveries", broken_record
+    )
+
+    response = upload(client, CITI_CSV, filename="atomic.csv")
+    job = client.get(response.headers["Location"]).json()
+
+    assert job["status"] == "pending"
+    assert client.get("/holdings").json()["total"] == 0
