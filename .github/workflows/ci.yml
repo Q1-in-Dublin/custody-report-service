@@ -21,7 +21,6 @@ jobs:
         services:
             postgres:
                 image: postgres:17
-
                 env:
                     POSTGRES_PASSWORD: ${{ secrets.CI_DB_PASSWORD }}
                     POSTGRES_DB: docpipeline_test

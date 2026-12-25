@@ -2,7 +2,7 @@
 
 A Python backend service that ingests custodian holdings reports, validates every row, stores them idempotently in PostgreSQL and serves them through a REST API. Bad rows are never silently dropped: each one is skipped with a line number and a reason.
 
-> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys are in place, and uploads are processed in the background by an RQ worker with retries and recovery; idempotency keys are in place, and signed webhooks are delivered from a transactional outbox with retries; the holdings list is cached in Redis; rate limiting is next (see [Roadmap](#roadmap)).
+> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys are in place, and uploads are processed in the background by an RQ worker with retries and recovery; idempotency keys are in place, and signed webhooks are delivered from a transactional outbox with retries; the holdings list is cached in Redis and requests are rate limited per API key; async work is next (see [Roadmap](#roadmap)).
 
 ## Why
 
@@ -22,6 +22,7 @@ This project generalises that problem: every row is validated, bad rows are skip
 - **Database rules** — NOT NULL, CHECK and foreign-key constraints mirror the Python validation, custodians are normalised into their own table, and the whole schema is built by Alembic migrations from an empty database.
 - **REST API** — `POST /documents` accepts a holdings CSV and returns `202 Accepted` with a job id and a `Location: /jobs/{id}` header; `GET /jobs/{id}` shows the job status (`pending`, `processing`, `done` or `failed`) and, once done, the rows loaded and every skipped line with its reason; `GET /holdings` lists holdings with filters and pagination; `GET /holdings/{custodian_id}/{isin}/{valuation_date}` returns one. Errors share one format: `{"error": {"code", "message", "details"}}`. Uploads accept an optional `Idempotency-Key` header: a retry with the same key and the same file replays the first response (same status code and body), the same key with a different file returns `422`, and a key whose first request is still running returns `409`. Keys are scoped to the API key that sent them. A job is visible only to the API keys that uploaded its file; anyone else gets `404`.
 - **Caching** — `GET /holdings` pages are cached in Redis (cache-aside) for 5 minutes. The cache key holds a version number that is bumped after a load commits, so older pages are no longer read. If Redis is unavailable, the API reads from PostgreSQL. Median latency for the first page of 50 rows went from 26.4 ms (miss) to 2.8 ms (hit): 100,000 synthetic holdings, Docker on a laptop, 20 sequential requests each; concurrent load was not measured.
+- **Rate limiting** — every request that passes API key authentication takes a token from that key's bucket in Redis (token bucket). By default a bucket holds 60 tokens and refills one per second; `DOC_RATE_LIMIT_CAPACITY` and `DOC_RATE_LIMIT_REFILL_PER_SECOND` change this. An empty bucket returns `429` with a `Retry-After` header in seconds. Reading, refilling and taking a token happen in one Lua script, so concurrent requests cannot spend the same token. `/health` is not limited. If Redis is unavailable, requests are let through and a warning is logged.
 - **Custodian layouts** — Pershing, Citi and BNY each send different column names, date formats and number formats (`1.500,00`, `20261130`). Formats are declared as data and normalised with pandas into one canonical schema; a round-trip test covers every format.
 - **Upload safety** — each file is identified by the SHA-256 of its content: re-uploading returns the existing job (`200`) instead of creating a new one, the same content under another custodian is a conflict (`409`), and concurrent uploads of the same file are resolved by a `UNIQUE` constraint: the later request gets the existing job (covered by a test). Empty files, wrong layouts and non-UTF-8 files are rejected up front with `422`; Excel's UTF-8 BOM is accepted.
 - **API keys** — every `/holdings` and `/documents` request needs `Authorization: Bearer <key>`. Only the SHA-256 hash of a key is stored, keys can be revoked, and each key carries scopes (`holdings:read`, `documents:write`). A missing, unknown or revoked key returns `401` with `WWW-Authenticate: Bearer`; a valid key without the required scope returns `403`. Secret settings (database URL, storage secret key) are `SecretStr`, so printing or logging the settings never shows them.
@@ -130,14 +131,14 @@ docker compose exec db psql -U postgres -d docpipeline -c "UPDATE api_keys SET r
 
 ```bash
 uv run pre-commit install   # once per clone: runs ruff check --fix, ruff format and gitleaks on every commit
-uv run pytest          # 98 unit tests; 63 integration tests skipped without TEST_DATABASE_URL
+uv run pytest          # 98 unit tests; 66 integration tests skipped without TEST_DATABASE_URL
 uv run ruff check .
 uv run ruff format --check .
 ```
 
 ### Integration tests
 
-Integration tests run the full request path (router → service → repository → PostgreSQL) against a separate `docpipeline_test` database. Object storage is stubbed, and the queue is replaced by an in-process fake that runs the job immediately, so a test can upload a file and then read the finished job. They are skipped when `TEST_DATABASE_URL` is not set.
+Integration tests run the full request path (router → service → repository → PostgreSQL) against a separate `docpipeline_test` database. Object storage is stubbed, and the queue is replaced by an in-process fake that runs the job immediately, so a test can upload a file and then read the finished job. They are skipped when `TEST_DATABASE_URL` is not set. The rate limiter tests run the Lua script on a real Redis and are skipped when `TEST_REDIS_URL` is not set.
 
 One-time setup:
 
@@ -150,7 +151,8 @@ DOC_DATABASE_URL=$TEST_DB_URL uv run alembic upgrade head
 Run:
 
 ```bash
-TEST_DATABASE_URL=$TEST_DB_URL pytest tests/integration -v
+docker compose up -d db redis
+TEST_REDIS_URL=redis://localhost:6379/15 TEST_DATABASE_URL=$TEST_DB_URL uv run pytest tests/integration -v
 ```
 
 ## Known limitations
@@ -162,6 +164,8 @@ TEST_DATABASE_URL=$TEST_DB_URL pytest tests/integration -v
 - **The holdings list can be stale for up to 5 minutes.** This happens if bumping the cache version fails or the process stops between the commit and the bump, or if holdings are edited directly in the database. Only the list endpoint is cached.
 - **Webhooks can arrive more than once.** Delivery is at-least-once: if the deliverer stops after sending but before recording the result, or a very slow request outlasts the 60-second lease, the delivery is sent again. Receivers should treat `job_id` and `status` as the deduplication key. Finished rows are never deleted.
 - **A slow receiver can delay other webhooks.** The deliverer sends one request at a time. Each network wait is capped at 5 seconds, but there is no overall deadline yet (planned with the async work), so a receiver that sends its headers very slowly holds up every delivery behind it. It no longer holds up job processing.
+- **Unauthenticated requests are not rate limited.** The limit is per API key, so requests with a missing or wrong key are not counted, and a wrong key still costs a database lookup. Protection against floods belongs in a reverse proxy, which this project does not include.
+- **The rate limit is not enforced while Redis is down.** The limiter fails open to keep the API available.
 - **Webhook URLs and secrets.** URLs must parse as `https://` with a host, but private network addresses are not blocked, and the secret is stored in plain text because the server needs it to sign.
 - **An idempotency key can stay stuck at `409`.** If putting the job on the queue fails after the key and the job were committed, the response is never stored, so retries with that key keep returning `409`. The job itself is picked up by the sweeper. A fix is planned.
 - **Files uploaded before the jobs table have no job row.** Re-uploading one of them is treated as new work and fails in the worker on the documents hash. A data migration will create `done` jobs for existing documents.
