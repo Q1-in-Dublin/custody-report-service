@@ -3,6 +3,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from custody_report_service.repositories import api_keys as api_keys_repo
+from custody_report_service.repositories import deliveries as deliveries_repo
 from custody_report_service.repositories import jobs as jobs_repo
 
 JOB = {
@@ -226,7 +227,7 @@ def new_key(session, name, webhook_url=None, revoked=False):
     return key_id
 
 
-def test_find_webhook_targets_returns_only_active_keys_with_a_url(session):
+def test_record_deliveries_only_for_active_keys_with_a_url(session):
     job = new_job(session, "f")
     other_job = new_job(session, "g")
 
@@ -242,7 +243,9 @@ def test_find_webhook_targets_returns_only_active_keys_with_a_url(session):
 
     jobs_repo.grant_access(session, other_job, other)
 
-    targets = jobs_repo.find_webhook_targets(session, job)
+    deliveries_repo.record_deliveries(session, job, {"job_id": job})
+    deliveries_repo.record_deliveries(session, job, {"job_id": job})
 
-    assert [t["id"] for t in targets] == [hooked]
-    assert targets[0]["webhook_url"] == "https://a.example/hook"
+    rows = session.execute(text("SELECT api_key_id FROM webhook_deliveries")).all()
+
+    assert [row.api_key_id for row in rows] == [hooked]
