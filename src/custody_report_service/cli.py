@@ -6,6 +6,7 @@ from typing import Annotated
 
 import typer
 from rq import Worker
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from custody_report_service.config import get_settings
@@ -138,8 +139,13 @@ def deliver(
     """Send recorded webhooks."""
     logging.basicConfig(level=get_settings().log_level)
     while True:
-        with Session(get_engine()) as session:
-            deliveries_service.deliver_due(session)
+        try:
+            with Session(get_engine()) as session:
+                deliveries_service.deliver_due(session)
+        except SQLAlchemyError as exc:
+            if once:
+                raise
+            logger.error("delivery round failed: %s", type(exc).__name__)
         if once:
             break
         time.sleep(interval)

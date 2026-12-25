@@ -480,3 +480,41 @@ def test_deliverer_does_not_send_to_a_revoked_key(client, connection, monkeypatc
 
     assert sent == []
     assert find_deliveries(connection)[0].status == "failed"
+
+
+def test_key_revoked_during_a_round_is_not_sent_to(client, connection, monkeypatch):
+    capture_webhooks(connection, monkeypatch)
+    connection.execute(
+        text(
+            "INSERT INTO api_keys (name, key_hash, scopes, webhook_url, webhook_secret)"
+            "VALUES ('second', :hash, ARRAY['documents:write'], :url, :secret)"
+        ),
+        {"hash": "c" * 64, "url": "https://second.example/hook", "secret": HOOK_SECRET},
+    )
+    response = upload(client, CITI_CSV, filename="revoke-mid.csv")
+    job_id = response.json()["job_id"]
+    connection.execute(
+        text(
+            "INSERT INTO job_access (job_id, api_key_id) "
+            "SELECT :job, id FROM api_keys ON CONFLICT DO NOTHING"
+        ),
+        {"job": job_id},
+    )
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as s:
+        uploads_service.deliveries_repo.record_deliveries(s, job_id, {"job_id": job_id})
+        s.commit()
+    calls = []
+
+    def revoke_second_key_while_sending(url, secret, payload):
+        calls.append(url)
+        connection.execute(
+            text("UPDATE api_keys SET revoked_at = now() WHERE name = 'second'")
+        )
+        return True
+
+    monkeypatch.setattr(
+        deliveries_service.webhooks, "send_webhook", revoke_second_key_while_sending
+    )
+
+    assert deliver(connection) == 2
+    assert calls == [HOOK_URL]

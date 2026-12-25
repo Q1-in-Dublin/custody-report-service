@@ -14,11 +14,17 @@ BATCH_SIZE = 10
 
 
 def deliver_due(session: Session) -> int:
-    deliveries = deliveries_repo.claim_deliveries(session, LEASE_SECONDS, BATCH_SIZE)
-    session.commit()
-    for delivery in deliveries:
-        _deliver_one(session, delivery)
-    return len(deliveries)
+    # Claim one row right before sending it, so the revocation check is fresh
+    # and a lease never waits behind other sends.
+    handled = 0
+    for _ in range(BATCH_SIZE):
+        claimed = deliveries_repo.claim_deliveries(session, LEASE_SECONDS, 1)
+        session.commit()
+        if not claimed:
+            break
+        _deliver_one(session, claimed[0])
+        handled += 1
+    return handled
 
 
 def _deliver_one(session: Session, delivery: dict) -> None:
