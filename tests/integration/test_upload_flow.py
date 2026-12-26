@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from custody_report_service import storage
+from custody_report_service.config import get_settings
 from custody_report_service.repositories import idempotency as idempotency_repo
 from custody_report_service.repositories import jobs as jobs_repo
 from custody_report_service.services import deliveries as deliveries_service
@@ -538,3 +539,15 @@ def test_repeated_list_is_served_from_cache(client, monkeypatch):
     monkeypatch.setattr(holdings_service, "get_holdings_page", fail)
 
     assert client.get("/holdings").json() == first
+
+
+def test_too_many_requests_get_429(client, monkeypatch):
+    monkeypatch.setattr(get_settings(), "rate_limit_capacity", 2)
+
+    assert client.get("/holdings").status_code == 200
+    assert client.get("/holdings").status_code == 200
+    response = client.get("/holdings")
+
+    assert response.status_code == 429
+    assert response.headers["Retry-After"] == "1"
+    assert response.json()["error"]["code"] == "rate_limited"

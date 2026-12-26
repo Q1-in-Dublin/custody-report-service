@@ -14,6 +14,7 @@ from custody_report_service.errors import (
     InvalidFileFormatError,
     NotFoundError,
     PermissionDeniedError,
+    RateLimitedError,
     UnknownCustodianError,
     UnsupportedFileError,
 )
@@ -122,3 +123,12 @@ def idempotency_key_mismatch_handler(
 @app.exception_handler(IdempotencyKeyInUseError)
 def idempotency_key_in_use_handler(request: Request, exc: IdempotencyKeyInUseError):
     return JSONResponse(status_code=409, content=error_body(exc.code, str(exc)))
+
+
+@app.exception_handler(RateLimitedError)
+def rate_limited_handler(request: Request, exc: RateLimitedError):
+    return JSONResponse(
+        status_code=429,
+        content=error_body(exc.code, str(exc)),
+        headers={"Retry-After": str(exc.retry_after)},
+    )

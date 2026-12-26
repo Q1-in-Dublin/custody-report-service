@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from custody_report_service import cache
 from custody_report_service.database import get_session
 from custody_report_service.dependencies import require_scope
-from custody_report_service.queue import get_redis
+from custody_report_service.queue import get_fast_redis
 from custody_report_service.schemas import HoldingOut, HoldingsPage
 from custody_report_service.services import holdings as holdings_service
 
@@ -22,7 +22,7 @@ router = APIRouter(
 @router.get("")
 def get_holdings(
     session: Annotated[Session, Depends(get_session)],
-    redis: Annotated[Redis, Depends(get_redis)],
+    redis: Annotated[Redis, Depends(get_fast_redis)],
     custodian_id: int | None = None,
     valuation_date: date | None = None,
     limit: Annotated[int, Query(ge=1, le=500)] = 50,
