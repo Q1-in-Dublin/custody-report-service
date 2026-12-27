@@ -14,7 +14,7 @@ LIST_HOLDINGS = f"""
     FROM holdings h
     JOIN custodians c ON c.id = h.custodian_id
     {WHERE_HOLDINGS}
-    ORDER BY c.name, h.isin, h.valuation_date
+    ORDER BY h.custodian_id, h.isin, h.valuation_date
     LIMIT :limit OFFSET :offset
 """
 

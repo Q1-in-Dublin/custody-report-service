@@ -2,7 +2,7 @@
 
 A Python backend service that ingests custodian holdings reports, validates every row, stores them idempotently in PostgreSQL and serves them through a REST API. Bad rows are never silently dropped: each one is skipped with a line number and a reason.
 
-> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys are in place, and uploads are processed in the background by an RQ worker with retries and recovery; idempotency keys are in place, and signed webhooks are delivered from a transactional outbox with retries; the holdings list is cached in Redis and requests are rate limited per API key; async work is next (see [Roadmap](#roadmap)).
+> Status: **Module 3 of 6 complete; Module 4 in progress.** A containerised REST API (FastAPI, SQLAlchemy, Alembic, PostgreSQL, MinIO) accepts holdings files in each custodian's own CSV layout, deduplicates uploads, and runs lint, migrations and integration tests in CI. API keys are in place, and uploads are processed in the background by an RQ worker with retries and recovery; idempotency keys are in place, and signed webhooks are delivered from a transactional outbox with retries; the holdings list is cached in Redis requests are rate limited per API key, and webhook sends have an overall deadline; query optimisation is next (see [Roadmap](#roadmap)).
 
 ## Why
 
