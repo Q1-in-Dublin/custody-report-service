@@ -5,10 +5,12 @@ import logging
 import secrets
 import time
 
+import anyio
 import httpx
 
 logger = logging.getLogger(__name__)
 TIMEOUT_SECONDS = 5
+DEADLINE_SECONDS = 10
 SECRET_PREFIX = "whsec_"
 
 
@@ -37,6 +39,16 @@ def _host(url: str) -> str:
         return "<invalid url>"
 
 
+async def _post(url: str, body: str, headers: dict) -> tuple[bool, int]:
+
+    with anyio.fail_after(DEADLINE_SECONDS):
+        async with httpx.AsyncClient() as client:
+            async with client.stream(
+                "POST", url, content=body, headers=headers, timeout=TIMEOUT_SECONDS
+            ) as response:
+                return response.is_success, response.status_code
+
+
 def send_webhook(url: str, secret: str, payload: dict) -> bool:
     body = serialize(payload)
     timestamp = int(time.time())
@@ -46,12 +58,9 @@ def send_webhook(url: str, secret: str, payload: dict) -> bool:
         "X-Webhook-Signature": sign(secret, timestamp, body),
     }
     try:
-        with httpx.stream(
-            "POST", url, content=body, headers=headers, timeout=TIMEOUT_SECONDS
-        ) as response:
-            ok = response.is_success
-            status = response.status_code
-    except httpx.HTTPError as exc:
+        ok, status = anyio.run(_post, url, body, headers)
+
+    except (httpx.HTTPError, TimeoutError) as exc:
         logger.warning("webhook to %s failed: %s", _host(url), type(exc).__name__)
         return False
     if not ok:
