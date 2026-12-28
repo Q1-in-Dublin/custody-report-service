@@ -14,7 +14,7 @@ def get_engine() -> Engine:
         .database_url.get_secret_value()
         .replace("postgresql://", "postgresql+psycopg://", 1)
     )
-    return create_engine(url)
+    return create_engine(url, pool_pre_ping=True)
 
 
 def get_session() -> Iterator[Session]:
