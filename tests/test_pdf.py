@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -65,3 +66,23 @@ def test_pdf_has_total_per_custodian(tmp_path):
     text = "".join(page.extract_text() for page in reader.pages)
     assert "Total: 35,558.00" in text
     assert "Total: 1,000.00" in text
+
+
+def test_pdf_has_valuation_date(tmp_path):
+    path = tmp_path / "report.pdf"
+    write_holdings_pdf(make_holdings(), path)
+
+    reader = PdfReader(path)
+    text = "".join(page.extract_text() for page in reader.pages)
+    assert "Valuation date: 2026-11-30" in text
+
+
+def test_pdf_splits_sections_by_date(tmp_path):
+    path = tmp_path / "report.pdf"
+    older = replace(make_holdings()[0], valuation_date=date(2026, 10, 31))
+    write_holdings_pdf([older, *make_holdings()], path)
+
+    reader = PdfReader(path)
+    text = "".join(page.extract_text() for page in reader.pages)
+    assert "Valuation date: 2026-10-31" in text
+    assert "Valuation date: 2026-11-30" in text

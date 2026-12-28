@@ -20,7 +20,11 @@ Deterministic (the same seed gives the same files), with a configurable share of
 
 ## Report writers
 
-Excel (one sheet per custodian plus a summary) and PDF (one section per custodian with totals).
+Excel (one sheet per custodian plus a summary) and PDF (one section per custodian and valuation date, with totals).
+
+## Reading PDFs
+
+Text is extracted with pdfplumber in layout mode, which keeps column positions, so an empty cell shows up as a gap instead of disappearing. A file that isn't a PDF, or a scanned PDF with no text, is rejected before any LLM call. This isn't connected to uploads yet.
 
 ## CLI
 
