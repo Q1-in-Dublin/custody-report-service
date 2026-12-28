@@ -34,6 +34,8 @@ Holdings are upserted in one transaction on `(custodian_id, isin, valuation_date
 
 NOT NULL, CHECK and foreign-key constraints mirror the Python validation, custodians are normalised into their own table, and the whole schema is built by Alembic migrations from an empty database.
 
+Pooled connections are checked before use (`pool_pre_ping`), so a connection dropped by a database restart is replaced instead of failing a request. The cost is one small extra round trip each time a connection is taken from the pool.
+
 ## REST API
 
 `POST /documents` accepts a holdings CSV and returns `202 Accepted` with a job id and a `Location: /jobs/{id}` header; `GET /jobs/{id}` shows the job status (`pending`, `processing`, `done` or `failed`) and, once done, the rows loaded and every skipped line with its reason; `GET /holdings` lists holdings with filters and pagination; `GET /holdings/{custodian_id}/{isin}/{valuation_date}` returns one. Errors share one format: `{"error": {"code", "message", "details"}}`. Uploads accept an optional `Idempotency-Key` header: a retry with the same key and the same file replays the first response (same status code and body), the same key with a different file returns `422`, and a key whose first request is still running returns `409`. Keys are scoped to the API key that sent them. A job is visible only to the API keys that uploaded its file; anyone else gets `404`.
