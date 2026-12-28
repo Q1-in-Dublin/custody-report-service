@@ -17,7 +17,7 @@ Keep the exact `COUNT(*)`.
 
 ## Alternatives considered
 
-- **Keep ordering by name.** Easier to read, but every uncached page reads and sorts tens of thousands of rows.
+- **Keep ordering by name.** Easier to read, but an uncached page without a narrow filter reads and sorts tens of thousands of rows.
 - **Replace `total` with a `has_more` flag.** Avoids counting, but breaks the response format for existing clients.
 - **Return an estimated count.** Fast, but inaccurate and hard to apply to filtered queries.
 
@@ -31,7 +31,7 @@ Median latency for a page of 50 rows, 20 sequential requests, about 100,000 synt
 | Cache hit  | 3.5 ms  | 3.1 ms |
 
 - Clients now receive custodians in id order instead of name order.
-- `COUNT(*)` is now the slowest query on a cache miss (about 10 ms) and grows with the table.
+- `COUNT(*)` is now the slowest query on a cache miss (9.7 ms under `EXPLAIN ANALYZE`, which adds timing overhead) and grows with the table.
 - Large offsets still read and discard every skipped row.
 
-Revisit the exact count when the table reaches about 1 million rows, where it would take roughly 100 ms if it keeps scaling linearly.
+Revisit the exact count when the table reaches about 1 million rows, where it would cost roughly ten times as much if it keeps scaling linearly.
