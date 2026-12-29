@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     storage_secret_key: SecretStr
     storage_bucket: str = "documents"
     redis_url: SecretStr
+    gemini_api_key: SecretStr | None = None
     rate_limit_capacity: int = Field(default=60, gt=0)
     rate_limit_refill_per_second: float = Field(default=1, gt=0)
 
