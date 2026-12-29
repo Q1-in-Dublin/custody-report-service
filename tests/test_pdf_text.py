@@ -2,6 +2,8 @@ import re
 from io import BytesIO
 
 import pytest
+from PIL import Image
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 from reportlab.platypus import SimpleDocTemplate, Table
 
@@ -37,3 +39,27 @@ def test_pdf_without_text_raises():
 
     with pytest.raises(InvalidFileFormatError, match="PDF has no text"):
         extract_text(buffer.getvalue())
+
+
+def test_scanned_page_among_text_pages_raises():
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer)
+    pdf.drawString(100, 700, "US0433218197 433 16.86 USD")
+    pdf.showPage()
+    pdf.drawImage(ImageReader(Image.new("RGB", (50, 50))), 0, 0, 500, 700)
+    pdf.showPage()
+    pdf.save()
+
+    with pytest.raises(InvalidFileFormatError, match="Page 2"):
+        extract_text(buffer.getvalue())
+
+
+def test_blank_page_is_allowed():
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer)
+    pdf.drawString(100, 700, "US0433218197 433 16.86 USD")
+    pdf.showPage()
+    pdf.showPage()
+    pdf.save()
+
+    assert "US0433218197" in extract_text(buffer.getvalue())

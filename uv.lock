@@ -526,6 +526,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "mypy" },
+    { name = "pillow" },
     { name = "pre-commit" },
     { name = "pypdf" },
     { name = "pytest" },
@@ -554,6 +555,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 dev = [
     { name = "mypy", specifier = ">=2.4.1" },
+    { name = "pillow", specifier = ">=13.0.0" },
     { name = "pre-commit", specifier = ">=4.7.0" },
     { name = "pypdf", specifier = ">=7.2.0" },
     { name = "pytest", specifier = ">=9.2.0" },
