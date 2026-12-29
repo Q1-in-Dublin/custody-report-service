@@ -21,7 +21,9 @@ def gemini_response(answer):
     """Wrap an answer the way the Gemini API does."""
     content = [{"type": "text", "text": json.dumps(answer)}]
     steps = [{"type": "model_output", "content": content}]
-    return json.dumps({"id": "fake", "status": "completed", "steps": steps}).encode()
+    usage = {"total_input_tokens": 1754, "total_output_tokens": 2657}
+    body = {"id": "fake", "status": "completed", "steps": steps, "usage": usage}
+    return json.dumps(body).encode()
 
 
 @pytest.fixture
@@ -106,3 +108,14 @@ def test_extract_rejects_an_answer_with_the_wrong_shape(fake_gemini):
 
     with pytest.raises(ValidationError):
         llm.GeminiExtractor().extract("report text")
+
+
+def test_usage_is_logged_even_when_the_answer_is_rejected(fake_gemini, caplog):
+    caplog.set_level("INFO", logger=llm.__name__)
+    fake_gemini.answer = {"holdings": []}
+
+    with pytest.raises(ValidationError):
+        llm.GeminiExtractor().extract("report text")
+
+    assert "input_tokens=1754 output_tokens=2657" in caplog.text
+    assert "report text" not in caplog.text
