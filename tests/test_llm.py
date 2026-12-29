@@ -1,10 +1,11 @@
+import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 
 import pytest
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from custody_report_service import llm
 
@@ -16,18 +17,30 @@ def fresh_client():
     llm.get_client.cache_clear()
 
 
+def gemini_response(answer):
+    """Wrap an answer the way the Gemini API does."""
+    content = [{"type": "text", "text": json.dumps(answer)}]
+    steps = [{"type": "model_output", "content": content}]
+    return json.dumps({"id": "fake", "status": "completed", "steps": steps}).encode()
+
+
 @pytest.fixture
 def fake_gemini(monkeypatch):
     """A local server that answers 503 and counts the requests it gets."""
-    state = SimpleNamespace(requests=0, delay=0)
+    state = SimpleNamespace(requests=0, delay=0, answer=None, received=None)
 
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self):
             state.requests += 1
+            length = int(self.headers["Content-Length"])
+            state.received = json.loads(self.rfile.read(length))
             time.sleep(state.delay)
-            self.send_response(503)
-            self.send_header("Content-Length", "0")
+            body = b"" if state.answer is None else gemini_response(state.answer)
+            self.send_response(503 if state.answer is None else 200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
             self.end_headers()
+            self.wfile.write(body)
 
         def log_message(self, *args):
             pass
@@ -69,3 +82,27 @@ def test_missing_key_raises(monkeypatch):
 
     with pytest.raises(RuntimeError, match="DOC_GEMINI_API_KEY"):
         llm.get_client()
+
+
+def test_extract_turns_the_answer_into_a_report(fake_gemini):
+    row = {"isin": "US0433218197", "quantity": "433", "price": None, "currency": "USD"}
+    section = {
+        "custodian": "BNY",
+        "valuation_date": "2026-11-30",
+        "total": "7300.38",
+        "rows": [row],
+    }
+    fake_gemini.answer = {"sections": [section]}
+
+    report = llm.GeminiExtractor().extract("report text")
+
+    assert fake_gemini.received["input"] == "report text"
+    assert report.sections[0].custodian == "BNY"
+    assert report.sections[0].rows[0].price is None
+
+
+def test_extract_rejects_an_answer_with_the_wrong_shape(fake_gemini):
+    fake_gemini.answer = {"holdings": []}
+
+    with pytest.raises(ValidationError):
+        llm.GeminiExtractor().extract("report text")
