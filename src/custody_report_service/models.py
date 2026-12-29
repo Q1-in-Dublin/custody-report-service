@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from custody_report_service.errors import InvalidHoldingError
-from custody_report_service.validation import is_valid_isin
+from custody_report_service.validation import is_valid_currency, is_valid_isin
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,10 @@ class Holding:
 
         if price <= 0:
             raise InvalidHoldingError(f"non-positive price: {row['price']!r}")
+
+        currency = row.get("currency")
+        if not is_valid_currency(currency):
+            raise InvalidHoldingError(f"invalid currency: {currency!r}")
 
         return cls(
             custodian=row["custodian"],
