@@ -20,6 +20,7 @@ from custody_report_service.normalize import normalize
 from custody_report_service.queue import get_queue, get_redis
 from custody_report_service.repositories import deliveries as deliveries_repo
 from custody_report_service.repositories import documents as documents_repo
+from custody_report_service.repositories import holdings as holdings_repo
 from custody_report_service.repositories import idempotency as idempotency_repo
 from custody_report_service.repositories import jobs as jobs_repo
 from custody_report_service.services.holdings import parse_rows, upsert_holdings
@@ -136,7 +137,8 @@ def process_upload(session: Session, job_id: int) -> None:
 def _load_job(session: Session, job: dict) -> int:
     data = storage.get_object(job["storage_key"])
     fmt = FORMATS[job["custodian"]]
-    holdings, skipped = parse_rows(normalize(data.decode("utf-8-sig"), fmt))
+    currencies = holdings_repo.get_currencies(session)
+    holdings, skipped = parse_rows(normalize(data.decode("utf-8-sig"), fmt), currencies)
     rows_loaded = upsert_holdings(session, holdings)
     return documents_repo.insert_document(
         session,

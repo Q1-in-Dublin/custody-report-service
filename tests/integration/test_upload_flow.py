@@ -99,6 +99,16 @@ def test_upload_with_bad_rows_reports_line_numbers(client):
     assert [s["line"] for s in result["skipped"]] == [3, 4]
 
 
+def test_unknown_currency_skips_only_that_row(client):
+    content = CITI_CSV + b'US5949181045,30/11/2026,"20,00","410,50",JPY\n'
+
+    _, job = upload_and_wait(client, content)
+
+    result = job["result"]
+    assert result["rows_loaded"] == 1
+    assert result["skipped"] == [{"line": 3, "reason": "unknown currency: 'JPY'"}]
+
+
 def test_same_rows_in_a_different_file_do_not_duplicate_holdings(client):
     upload_and_wait(client, CITI_CSV, filename="a.csv")
     second, second_job = upload_and_wait(client, CITI_CSV + b"\n", filename="b.csv")

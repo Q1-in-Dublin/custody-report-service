@@ -84,6 +84,10 @@ def get_custodian_ids(session: Session) -> dict[str, int]:
     return {name: id_ for name, id_ in rows}
 
 
+def get_currencies(session: Session) -> set[str]:
+    return set(session.execute(text("SELECT currency FROM fx_rates")).scalars())
+
+
 def upsert_holdings(session: Session, rows: list[dict]) -> None:
     if rows:
         session.execute(text(UPSERT_HOLDING), rows)
