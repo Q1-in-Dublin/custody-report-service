@@ -120,3 +120,9 @@ def test_missing_trailing_value_raises(column):
     row[column] = None
     with pytest.raises(InvalidHoldingError):
         Holding.from_row(row)
+
+
+@pytest.mark.parametrize("bad", [None, "", "usd", "US", "USDX"])
+def test_invalid_currency_raises(bad):
+    with pytest.raises(InvalidHoldingError, match="invalid currency"):
+        Holding.from_row(make_row(currency=bad))

@@ -22,6 +22,13 @@ def is_valid_isin(isin: str) -> bool:
     return total % 10 == 0
 
 
+CURRENCY_PATTERN = re.compile(r"[A-Z]{3}")
+
+
+def is_valid_currency(currency: str | None) -> bool:
+    return bool(currency and CURRENCY_PATTERN.fullmatch(currency))
+
+
 def make_isin(base11: str) -> str:
     for d in "0123456789":
         candidate = base11 + d
