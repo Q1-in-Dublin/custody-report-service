@@ -3,7 +3,11 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from custody_report_service.errors import InvalidHoldingError
-from custody_report_service.validation import is_valid_currency, is_valid_isin
+from custody_report_service.validation import (
+    fits_database,
+    is_valid_currency,
+    is_valid_isin,
+)
 
 
 @dataclass(frozen=True)
@@ -46,6 +50,12 @@ class Holding:
         if not quantity.is_finite() or not price.is_finite():
             raise InvalidHoldingError(
                 f"non-finite number: quantity={row['quantity']!r}, "
+                f"price={row['price']!r}"
+            )
+
+        if not fits_database(quantity) or not fits_database(price):
+            raise InvalidHoldingError(
+                f"number out of range: quantity={row['quantity']!r}, "
                 f"price={row['price']!r}"
             )
 

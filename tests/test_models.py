@@ -126,3 +126,13 @@ def test_missing_trailing_value_raises(column):
 def test_invalid_currency_raises(bad):
     with pytest.raises(InvalidHoldingError, match="invalid currency"):
         Holding.from_row(make_row(currency=bad))
+
+
+@pytest.mark.parametrize("bad", ["0.0000001", "1.23456789", "100000000000000"])
+def test_number_the_database_would_change_or_reject_raises(bad):
+    with pytest.raises(InvalidHoldingError, match="number out of range"):
+        Holding.from_row(make_row(price=bad))
+
+
+def test_trailing_zeros_are_accepted():
+    assert Holding.from_row(make_row(price="1.50000000")).price == Decimal("1.5")

@@ -1,4 +1,5 @@
 import re
+from decimal import Decimal
 
 ISIN_PATTERN = re.compile(r"[A-Z]{2}[A-Z0-9]{9}[0-9]")
 
@@ -27,6 +28,11 @@ CURRENCY_PATTERN = re.compile(r"[A-Z]{3}")
 
 def is_valid_currency(currency: str | None) -> bool:
     return bool(currency and CURRENCY_PATTERN.fullmatch(currency))
+
+
+def fits_database(number: Decimal) -> bool:
+    """True if NUMERIC(20, 6) can store the number without changing it."""
+    return abs(number) < 10**14 and round(number, 6) == number
 
 
 def make_isin(base11: str) -> str:

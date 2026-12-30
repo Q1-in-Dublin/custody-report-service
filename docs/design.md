@@ -4,7 +4,7 @@ How each part works and why. For an overview, see the [README](../README.md).
 
 ## Validation
 
-ISIN format and check digit (Luhn), ISO valuation dates, numeric fields, `nan`/`inf`, non-positive prices, missing columns and short CSV rows. Invalid rows raise a single error type and are skipped with a warning.
+ISIN format and check digit (Luhn), ISO valuation dates, currency codes, numeric fields, `nan`/`inf`, numbers that `NUMERIC(20, 6)` would round or reject, non-positive prices, missing columns and short CSV rows. Invalid rows raise a single error type and are skipped with a warning.
 
 ## Exact money arithmetic
 

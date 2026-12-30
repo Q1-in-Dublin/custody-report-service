@@ -646,3 +646,13 @@ def test_rejected_model_answer_is_not_logged(client, extractor, monkeypatch, cap
     assert job["status"] == "pending"
     assert "ValidationError" in caplog.text
     assert "PRIVATE" not in caplog.text
+
+
+def test_tiny_price_skips_only_that_row(client):
+    content = CITI_CSV + b'US5949181045,30/11/2026,"20,00","0,0000001",USD\n'
+
+    _, job = upload_and_wait(client, content)
+
+    result = job["result"]
+    assert result["rows_loaded"] == 1
+    assert [s["line"] for s in result["skipped"]] == [3]
