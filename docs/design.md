@@ -4,7 +4,7 @@ How each part works and why. For an overview, see the [README](../README.md).
 
 ## Validation
 
-ISIN format and check digit (Luhn), ISO valuation dates, numeric fields, `nan`/`inf`, non-positive prices, missing columns and short CSV rows. Invalid rows raise a single error type and are skipped with a warning.
+ISIN format and check digit (Luhn), ISO valuation dates, currency codes, numeric fields, `nan`/`inf`, numbers that `NUMERIC(20, 6)` would round or reject, non-positive prices, missing columns and short CSV rows. Invalid rows raise a single error type and are skipped with a warning.
 
 ## Exact money arithmetic
 
@@ -26,7 +26,9 @@ Excel (one sheet per custodian plus a summary) and PDF (one section per custodia
 
 Text is extracted with pdfplumber in layout mode, which keeps column positions, so an empty cell shows up as a gap instead of disappearing. A file that isn't a PDF, or one with a scanned page, is rejected before any LLM call, because there is no way to tell how many rows the scanned page held.
 
-`GeminiExtractor` turns that text into typed rows behind an `Extractor` protocol, so another model can replace it. Rows with a missing or invalid value are skipped and reported, and the rest are kept. The SDK's own retries are off because the worker already retries. This isn't connected to uploads yet.
+`GeminiExtractor` turns that text into typed rows behind an `Extractor` protocol, so another model can replace it. Rows with a missing or invalid value are skipped and reported, and the rest are kept. The SDK's own retries are off because the worker already retries.
+
+A PDF can hold several custodians, so it is uploaded without one and each section's own name is used. Rows from a custodian or currency the database doesn't know are skipped and reported. The worker ends its transaction before calling the model, so it doesn't hold a database connection for up to two minutes. Each call logs the model, duration and token counts, but never the report text.
 
 ## CLI
 
@@ -99,4 +101,6 @@ An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pip
 - **The rate limit is not enforced while Redis is down.** The limiter fails open to keep the API available.
 - **Webhook URLs and secrets.** URLs must parse as `https://` with a host, but private network addresses are not blocked, and the secret is stored in plain text because the server needs it to sign.
 - **An idempotency key can stay stuck at `409`.** If putting the job on the queue fails after the key and the job were committed, the response is never stored, so retries with that key keep returning `409`. The job itself is picked up by the sweeper. A fix is planned.
+- **Skipped PDF rows are hard to find in the PDF.** For a PDF, `line` is the row's position in the extracted list, starting at 2, not a line or page in the file, and some reasons don't name the ISIN. The planned review queue will store the whole rejected row.
+- **A database error can put one row of data in the logs.** SQL parameters are hidden, but when PostgreSQL rejects a row it may quote that row in its own message. Rows are checked before the insert, so this should be rare.
 - **Files uploaded before the jobs table have no job row.** Re-uploading one of them is treated as new work and fails in the worker on the documents hash. A data migration will create `done` jobs for existing documents.

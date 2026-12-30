@@ -2,6 +2,7 @@ import hashlib
 import json
 import logging
 import time
+from collections.abc import Iterable
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -15,8 +16,10 @@ from custody_report_service.errors import (
     JobNotFoundError,
     UnknownCustodianError,
 )
+from custody_report_service.extraction import Extractor, to_rows
 from custody_report_service.formats import FORMATS
 from custody_report_service.normalize import normalize
+from custody_report_service.pdf_text import extract_text
 from custody_report_service.queue import get_queue, get_redis
 from custody_report_service.repositories import deliveries as deliveries_repo
 from custody_report_service.repositories import documents as documents_repo
@@ -36,10 +39,16 @@ SWEEP_BATCH = 100
 
 
 def accept_upload(
-    session: Session, api_key_id: int, custodian: str, filename: str, data: bytes
+    session: Session,
+    api_key_id: int,
+    custodian: str | None,
+    filename: str,
+    data: bytes,
 ) -> tuple[dict, bool]:
-    fmt = FORMATS.get(custodian)
-    if fmt is None:
+    is_pdf = filename.lower().endswith(".pdf")
+    if is_pdf and custodian is not None:
+        raise UnknownCustodianError("A PDF names its own custodians, so leave it out")
+    if not is_pdf and custodian not in FORMATS:
         raise UnknownCustodianError(
             f"Unknown custodian {custodian!r}. Supported:{sorted(FORMATS)}"
         )
@@ -49,14 +58,13 @@ def accept_upload(
 
     if existing:
         return _existing_job(session, existing, custodian, api_key_id)
-    key = f"uploads/{sha256}.csv"
+    key = f"uploads/{sha256}{'.pdf' if is_pdf else '.csv'}"
     storage.put_object(key, data)
 
-    try:
-        text = data.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        raise InvalidFileFormatError("File is not valid UTF-8") from None
-    normalize(text, fmt)
+    if is_pdf:
+        extract_text(data)
+    else:
+        _check_csv(data, custodian)
     try:
         job_id = jobs_repo.insert_job(
             session,
@@ -78,8 +86,16 @@ def accept_upload(
     return {"job_id": job_id, "status": "pending"}, True
 
 
+def _check_csv(data: bytes, custodian: str) -> None:
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        raise InvalidFileFormatError("File is not valid UTF-8") from None
+    normalize(text, FORMATS[custodian])
+
+
 def _existing_job(
-    session: Session, job: dict, custodian: str, api_key_id: int
+    session: Session, job: dict, custodian: str | None, api_key_id: int
 ) -> tuple[dict, bool]:
     if job["custodian"] != custodian:
         raise DocumentConflictError(
@@ -91,7 +107,7 @@ def _existing_job(
     return {"job_id": job["id"], "status": job["status"]}, False
 
 
-def process_upload(session: Session, job_id: int) -> None:
+def process_upload(session: Session, job_id: int, extractor: Extractor) -> None:
     attempt = jobs_repo.claim_job(session, job_id, LEASE_SECONDS)
     if attempt is None:
         logger.info("job %s already claimed or finished, skipping", job_id)
@@ -101,9 +117,11 @@ def process_upload(session: Session, job_id: int) -> None:
 
     started = time.perf_counter()
     job = jobs_repo.get_job(session, job_id)
+    # Give the connection back: reading a PDF can wait up to two minutes on the LLM.
+    session.commit()
 
     try:
-        document_id = _load_job(session, job)
+        document_id = _load_job(session, job, extractor)
         if not jobs_repo.complete_job(session, job_id, attempt, document_id):
             session.rollback()
             logger.warning(
@@ -134,11 +152,18 @@ def process_upload(session: Session, job_id: int) -> None:
         _handle_failure(session, job_id, attempt, exc)
 
 
-def _load_job(session: Session, job: dict) -> int:
+def _read_rows(job: dict, data: bytes, extractor: Extractor) -> Iterable[dict]:
+    if job["storage_key"].endswith(".pdf"):
+        return to_rows(extractor.extract(extract_text(data)))
+    return normalize(data.decode("utf-8-sig"), FORMATS[job["custodian"]])
+
+
+def _load_job(session: Session, job: dict, extractor: Extractor) -> int:
     data = storage.get_object(job["storage_key"])
-    fmt = FORMATS[job["custodian"]]
+    rows = _read_rows(job, data, extractor)
     currencies = holdings_repo.get_currencies(session)
-    holdings, skipped = parse_rows(normalize(data.decode("utf-8-sig"), fmt), currencies)
+    custodians = set(holdings_repo.get_custodian_ids(session))
+    holdings, skipped = parse_rows(rows, currencies, custodians)
     rows_loaded = upsert_holdings(session, holdings)
     return documents_repo.insert_document(
         session,
@@ -220,7 +245,7 @@ def get_job(session: Session, job_id: int, api_key_id: int) -> dict:
 def upload_with_idempotency(
     session: Session,
     api_key_id: int,
-    custodian: str,
+    custodian: str | None,
     filename: str,
     data: bytes,
     idempotency_key: str | None,

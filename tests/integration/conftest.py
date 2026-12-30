@@ -9,6 +9,7 @@ from custody_report_service import storage
 from custody_report_service.api import app
 from custody_report_service.auth import generate_api_key, hash_api_key
 from custody_report_service.database import get_session
+from custody_report_service.extraction import ExtractedReport
 from custody_report_service.repositories import api_keys as api_keys_repo
 from custody_report_service.services import uploads as uploads_service
 
@@ -55,8 +56,22 @@ def issue_key(connection):
     return _issue
 
 
+class FakeExtractor:
+    """Returns the report it was given, without calling a model."""
+
+    report = ExtractedReport(sections=[])
+
+    def extract(self, text: str) -> ExtractedReport:
+        return self.report
+
+
 @pytest.fixture
-def client(connection, issue_key, monkeypatch):
+def extractor():
+    return FakeExtractor()
+
+
+@pytest.fixture
+def client(connection, issue_key, monkeypatch, extractor):
     def override_session():
         with Session(
             bind=connection,
@@ -78,7 +93,7 @@ def client(connection, issue_key, monkeypatch):
                 bind=connection,
                 join_transaction_mode="create_savepoint",
             ) as s:
-                uploads_service.process_upload(s, job_id)
+                uploads_service.process_upload(s, job_id, extractor)
 
     monkeypatch.setattr(uploads_service, "get_queue", lambda: InlineQueue())
 

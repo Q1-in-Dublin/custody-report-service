@@ -48,7 +48,7 @@ class JobResult(BaseModel):
 class JobOut(BaseModel):
     id: int
     status: str
-    custodian: str
+    custodian: str | None
     filename: str
     document_id: int | None
     error: str | None

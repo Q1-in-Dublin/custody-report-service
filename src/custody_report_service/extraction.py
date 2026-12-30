@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from typing import Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 
 class ExtractedRow(BaseModel):
@@ -19,6 +19,9 @@ class ExtractedSection(BaseModel):
 
 
 class ExtractedReport(BaseModel):
+    # Validation errors are logged, and must not carry the client's data.
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     sections: list[ExtractedSection]
 
 

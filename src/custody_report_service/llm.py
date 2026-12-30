@@ -1,3 +1,5 @@
+import logging
+import time
 from functools import lru_cache
 
 from google import genai
@@ -5,6 +7,8 @@ from google.genai import types
 
 from custody_report_service.config import get_settings
 from custody_report_service.extraction import ExtractedReport
+
+logger = logging.getLogger(__name__)
 
 # Longer than the slowest normal report, shorter than the worker's 300 s lease.
 TIMEOUT_SECONDS = 120
@@ -37,16 +41,31 @@ class GeminiExtractor:
     """Reads holdings from report text with a Gemini model."""
 
     def extract(self, text: str) -> ExtractedReport:
-        response = get_client().interactions.create(
-            model=MODEL,
-            system_instruction=PROMPT,
-            input=text,
-            generation_config={"thinking_level": "minimal"},
-            response_format={
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": ExtractedReport.model_json_schema(),
-            },
-            store=False,
-        )
+        started = time.perf_counter()
+        usage = None
+        try:
+            response = get_client().interactions.create(
+                model=MODEL,
+                system_instruction=PROMPT,
+                input=text,
+                generation_config={"thinking_level": "minimal"},
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": ExtractedReport.model_json_schema(),
+                },
+                store=False,
+            )
+            usage = response.usage
+        finally:
+            # Runs for failed calls too. Token counts are then None.
+            logger.info(
+                "llm call model=%s seconds=%.2f input_tokens=%s output_tokens=%s "
+                "thought_tokens=%s",
+                MODEL,
+                time.perf_counter() - started,
+                getattr(usage, "total_input_tokens", None),
+                getattr(usage, "total_output_tokens", None),
+                getattr(usage, "total_thought_tokens", None),
+            )
         return ExtractedReport.model_validate_json(response.output_text)

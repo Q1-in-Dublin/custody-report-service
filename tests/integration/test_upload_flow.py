@@ -1,12 +1,20 @@
 import hashlib
 from decimal import Decimal
+from io import BytesIO
+from types import SimpleNamespace
 
 import httpx
+from reportlab.pdfgen import canvas
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from custody_report_service import storage
 from custody_report_service.config import get_settings
+from custody_report_service.extraction import (
+    ExtractedReport,
+    ExtractedRow,
+    ExtractedSection,
+)
 from custody_report_service.repositories import idempotency as idempotency_repo
 from custody_report_service.repositories import jobs as jobs_repo
 from custody_report_service.services import deliveries as deliveries_service
@@ -561,3 +569,90 @@ def test_too_many_requests_get_429(client, monkeypatch):
     assert response.status_code == 429
     assert response.headers["Retry-After"] == "1"
     assert response.json()["error"]["code"] == "rate_limited"
+
+
+def make_pdf(text="BNY 2026-11-30 US0378331005 1500 101.25 USD"):
+    buffer = BytesIO()
+    page = canvas.Canvas(buffer)
+    page.drawString(100, 700, text)
+    page.save()
+    return buffer.getvalue()
+
+
+def upload_pdf(client, content):
+    return client.post(
+        "/documents", files={"file": ("report.pdf", content, "application/pdf")}
+    )
+
+
+def make_section(custodian, price="101.25"):
+    row = ExtractedRow(
+        isin="US0378331005", quantity="1500", price=price, currency="USD"
+    )
+    return ExtractedSection(
+        custodian=custodian, valuation_date="2026-11-30", total=None, rows=[row]
+    )
+
+
+def test_pdf_upload_loads_the_extracted_rows(client, extractor):
+    extractor.report = ExtractedReport(
+        sections=[
+            make_section("BNY"),
+            make_section("Citi", price=None),
+            make_section("Nobody"),
+        ]
+    )
+
+    response = upload_pdf(client, make_pdf())
+
+    assert response.status_code == 202
+    job = client.get(response.headers["Location"]).json()
+    assert job["status"] == "done"
+    assert job["result"]["rows_loaded"] == 1
+    assert job["result"]["rows_skipped"] == 2
+    assert client.get("/holdings").json()["items"][0]["custodian"] == "BNY"
+
+
+def test_no_transaction_is_open_while_the_model_is_called(
+    client, connection, monkeypatch
+):
+    queued = []
+    queue = SimpleNamespace(enqueue=lambda path, job_id: queued.append(job_id))
+    monkeypatch.setattr(uploads_service, "get_queue", lambda: queue)
+    upload_pdf(client, make_pdf())
+    seen = []
+
+    with Session(bind=connection, join_transaction_mode="create_savepoint") as session:
+
+        class Probe:
+            def extract(self, text):
+                seen.append(session.in_transaction())
+                return ExtractedReport(sections=[])
+
+        uploads_service.process_upload(session, queued[0], Probe())
+
+    assert seen == [False]
+
+
+def test_rejected_model_answer_is_not_logged(client, extractor, monkeypatch, caplog):
+    answer = '{"sections": "PRIVATE"}'
+    monkeypatch.setattr(
+        extractor, "extract", lambda text: ExtractedReport.model_validate_json(answer)
+    )
+
+    response = upload_pdf(client, make_pdf())
+
+    job = client.get(response.headers["Location"]).json()
+    assert job["status"] == "pending"
+    assert "ValidationError" in caplog.text
+    assert "PRIVATE" not in caplog.text
+
+
+def test_tiny_price_skips_only_that_row(client):
+    content = CITI_CSV + b'US5949181045,30/11/2026,"20,00","0,0000001",USD\n'
+
+    _, job = upload_and_wait(client, content)
+
+    result = job["result"]
+    assert result["rows_loaded"] == 1
+    assert [s["line"] for s in result["skipped"]] == [3]
