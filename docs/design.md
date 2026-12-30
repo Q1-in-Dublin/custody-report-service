@@ -101,4 +101,6 @@ An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pip
 - **The rate limit is not enforced while Redis is down.** The limiter fails open to keep the API available.
 - **Webhook URLs and secrets.** URLs must parse as `https://` with a host, but private network addresses are not blocked, and the secret is stored in plain text because the server needs it to sign.
 - **An idempotency key can stay stuck at `409`.** If putting the job on the queue fails after the key and the job were committed, the response is never stored, so retries with that key keep returning `409`. The job itself is picked up by the sweeper. A fix is planned.
+- **Skipped PDF rows are hard to find in the PDF.** For a PDF, `line` is the row's position in the extracted list, starting at 2, not a line or page in the file, and some reasons don't name the ISIN. The planned review queue will store the whole rejected row.
+- **A database error can put one row of data in the logs.** SQL parameters are hidden, but when PostgreSQL rejects a row it may quote that row in its own message. Rows are checked before the insert, so this should be rare.
 - **Files uploaded before the jobs table have no job row.** Re-uploading one of them is treated as new work and fails in the worker on the documents hash. A data migration will create `done` jobs for existing documents.

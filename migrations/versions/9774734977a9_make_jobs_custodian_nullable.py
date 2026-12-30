@@ -22,4 +22,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Fails if PDF jobs exist. They have no single custodian, so someone has to
+    # decide what to do with them first.
     op.alter_column("jobs", "custodian", nullable=False)

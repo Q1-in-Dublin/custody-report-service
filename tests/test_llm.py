@@ -119,3 +119,12 @@ def test_usage_is_logged_even_when_the_answer_is_rejected(fake_gemini, caplog):
 
     assert "input_tokens=1754 output_tokens=2657" in caplog.text
     assert "report text" not in caplog.text
+
+
+def test_a_failed_call_is_logged(fake_gemini, caplog):
+    caplog.set_level("INFO", logger=llm.__name__)
+
+    with pytest.raises(Exception, match="503"):
+        llm.GeminiExtractor().extract("report text")
+
+    assert "input_tokens=None" in caplog.text

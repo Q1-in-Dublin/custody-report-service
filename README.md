@@ -84,7 +84,7 @@ Median time to fetch a page of 50 holdings:
 
 Measured with 20 requests, one after another, on a laptop with Docker and about 100,000 rows. I haven't measured concurrent load.
 
-There are 189 tests. The 70 integration tests run against a real PostgreSQL or Redis, with file storage, the job queue and the LLM replaced by fakes. One test builds a file with 20% broken rows and checks that the totals and skipped lines match the known answer exactly.
+There are 191 tests. The 71 integration tests run against a real PostgreSQL or Redis, with file storage, the job queue and the LLM replaced by fakes. One test builds a file with 20% broken rows and checks that the totals and skipped lines match the known answer exactly.
 
 ## Run it
 

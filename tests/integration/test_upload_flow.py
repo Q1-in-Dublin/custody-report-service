@@ -632,3 +632,17 @@ def test_no_transaction_is_open_while_the_model_is_called(
         uploads_service.process_upload(session, queued[0], Probe())
 
     assert seen == [False]
+
+
+def test_rejected_model_answer_is_not_logged(client, extractor, monkeypatch, caplog):
+    answer = '{"sections": "PRIVATE"}'
+    monkeypatch.setattr(
+        extractor, "extract", lambda text: ExtractedReport.model_validate_json(answer)
+    )
+
+    response = upload_pdf(client, make_pdf())
+
+    job = client.get(response.headers["Location"]).json()
+    assert job["status"] == "pending"
+    assert "ValidationError" in caplog.text
+    assert "PRIVATE" not in caplog.text

@@ -42,27 +42,30 @@ class GeminiExtractor:
 
     def extract(self, text: str) -> ExtractedReport:
         started = time.perf_counter()
-        response = get_client().interactions.create(
-            model=MODEL,
-            system_instruction=PROMPT,
-            input=text,
-            generation_config={"thinking_level": "minimal"},
-            response_format={
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": ExtractedReport.model_json_schema(),
-            },
-            store=False,
-        )
-        usage = response.usage
-        # Log before validating: a malformed answer still costs money.
-        logger.info(
-            "llm call model=%s seconds=%.2f input_tokens=%s output_tokens=%s "
-            "thought_tokens=%s",
-            MODEL,
-            time.perf_counter() - started,
-            getattr(usage, "total_input_tokens", None),
-            getattr(usage, "total_output_tokens", None),
-            getattr(usage, "total_thought_tokens", None),
-        )
+        usage = None
+        try:
+            response = get_client().interactions.create(
+                model=MODEL,
+                system_instruction=PROMPT,
+                input=text,
+                generation_config={"thinking_level": "minimal"},
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": ExtractedReport.model_json_schema(),
+                },
+                store=False,
+            )
+            usage = response.usage
+        finally:
+            # Runs for failed calls too. Token counts are then None.
+            logger.info(
+                "llm call model=%s seconds=%.2f input_tokens=%s output_tokens=%s "
+                "thought_tokens=%s",
+                MODEL,
+                time.perf_counter() - started,
+                getattr(usage, "total_input_tokens", None),
+                getattr(usage, "total_output_tokens", None),
+                getattr(usage, "total_thought_tokens", None),
+            )
         return ExtractedReport.model_validate_json(response.output_text)
