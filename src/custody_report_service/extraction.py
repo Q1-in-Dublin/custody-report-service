@@ -1,7 +1,10 @@
 from collections.abc import Iterator
+from decimal import Decimal, InvalidOperation
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
+
+from custody_report_service.validation import matches
 
 
 class ExtractedRow(BaseModel):
@@ -45,3 +48,14 @@ def to_rows(report: ExtractedReport) -> Iterator[dict]:
                 "currency": row.currency,
                 "value": row.value,
             }
+
+
+def total_matches(section: ExtractedSection) -> bool:
+    """True if the printed values of the rows add up to the printed total."""
+    if section.total is None:
+        return False
+    try:
+        added = sum(Decimal(row.value) for row in section.rows)
+    except (InvalidOperation, TypeError):
+        return False
+    return matches(added, section.total)
