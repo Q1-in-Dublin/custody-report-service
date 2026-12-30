@@ -69,11 +69,13 @@ def upsert_holdings(session: Session, holdings: list[Holding]) -> int:
 
 
 def parse_rows(
-    rows: Iterable[dict], currencies: set[str] | None = None
+    rows: Iterable[dict],
+    currencies: set[str] | None = None,
+    custodians: set[str] | None = None,
 ) -> tuple[list[Holding], list[dict]]:
     """Validate rows into holdings. Invalid rows are skipped with a reason.
 
-    If currencies is given, rows in any other currency are skipped too.
+    Rows outside the given currencies or custodians are skipped too.
     """
     holdings: list[Holding] = []
     skipped: list[dict] = []
@@ -82,6 +84,8 @@ def parse_rows(
             holding = Holding.from_row(row)
             if currencies is not None and holding.currency not in currencies:
                 raise InvalidHoldingError(f"unknown currency: {holding.currency!r}")
+            if custodians is not None and holding.custodian not in custodians:
+                raise InvalidHoldingError(f"unknown custodian: {holding.custodian!r}")
             holdings.append(holding)
         except InvalidHoldingError as e:
             skipped.append({"line": line_no, "reason": str(e)})

@@ -22,12 +22,14 @@ def upload_document(
     key: Annotated[dict, Depends(get_api_key)],
     file: UploadFile,
     response: Response,
-    custodian: Annotated[str, Query(description="custodian format, e.g. Citi")],
+    custodian: Annotated[
+        str | None, Query(description="CSV layout, e.g. Citi. Leave out for a PDF.")
+    ] = None,
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> JobAccepted:
-    if not (file.filename or "").lower().endswith(".csv"):
+    if not (file.filename or "").lower().endswith((".csv", ".pdf")):
         raise UnsupportedFileError(
-            f"Only .csv files are accepted, got {file.filename!r}"
+            f"Only .csv and .pdf files are accepted, got {file.filename!r}"
         )
     data = file.file.read()
     body, status_code = uploads_service.upload_with_idempotency(

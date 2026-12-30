@@ -52,11 +52,11 @@ def test_missing_holding_returns_404(monkeypatch):
     assert response.json()["error"]["code"] == "holding_not_found"
 
 
-def test_upload_rejects_non_csv():
+def test_upload_rejects_other_file_types():
     response = client.post(
         "/documents",
         params={"custodian": "Citi"},
-        files={"file": ("report.pdf", b"%PDF-1.4", "application/pdf")},
+        files={"file": ("report.txt", b"hello", "text/plain")},
     )
 
     assert response.status_code == 415
