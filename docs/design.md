@@ -26,7 +26,9 @@ Excel (one sheet per custodian plus a summary) and PDF (one section per custodia
 
 Text is extracted with pdfplumber in layout mode, which keeps column positions, so an empty cell shows up as a gap instead of disappearing. A file that isn't a PDF, or one with a scanned page, is rejected before any LLM call, because there is no way to tell how many rows the scanned page held.
 
-`GeminiExtractor` turns that text into typed rows behind an `Extractor` protocol, so another model can replace it. Rows with a missing or invalid value are skipped and reported, and the rest are kept. The SDK's own retries are off because the worker already retries. This isn't connected to uploads yet.
+`GeminiExtractor` turns that text into typed rows behind an `Extractor` protocol, so another model can replace it. Rows with a missing or invalid value are skipped and reported, and the rest are kept. The SDK's own retries are off because the worker already retries.
+
+A PDF can hold several custodians, so it is uploaded without one and each section's own name is used. Rows from a custodian or currency the database doesn't know are skipped and reported. The worker ends its transaction before calling the model, so it doesn't hold a database connection for up to two minutes. Each call logs the model, duration and token counts, but never the report text.
 
 ## CLI
 

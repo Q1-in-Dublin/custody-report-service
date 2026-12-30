@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Q1-in-Dublin/custody-report-service/actions/workflows/ci.yml/badge.svg)](https://github.com/Q1-in-Dublin/custody-report-service/actions/workflows/ci.yml)
 
-A backend service that loads holdings files from custodian banks into PostgreSQL and serves them over a REST API. Bad rows are skipped, and the client is told which ones and why.
+A backend service that loads holdings files from custodian banks (CSV or PDF) into PostgreSQL and serves them over a REST API. Bad rows are skipped, and the client is told which ones and why.
 
 ## Example
 
@@ -45,19 +45,21 @@ I work with custodian files in my day job, where every bank uses a different lay
 
 ```mermaid
 flowchart LR
-  C[Client] -->|upload CSV| A[API]
+  C[Client] -->|upload CSV or PDF| A[API]
   A -->|202 + job id| C
   A -->|original file| S[(MinIO)]
   A -->|job| DB[(PostgreSQL)]
   A -->|job id| Q[(Redis queue)]
   Q --> W[Worker]
+  W -->|PDF text| G[Gemini]
+  G -->|rows as JSON| W
   W -->|holdings + result| DB
   D[Deliverer] -->|reads pending webhooks| DB
   D -->|signed webhook| H[Client's server]
 ```
 
 1. The API stores the original file, checks its layout, saves a job and returns `202` with a job id.
-2. A worker parses the file and loads the valid rows in one transaction.
+2. A worker reads the file and loads the valid rows in one transaction. CSV files are parsed directly. For a PDF, the worker extracts the text and asks Gemini for the rows, then checks them with the same rules as CSV rows.
 3. The client polls `GET /jobs/{id}` or receives a signed webhook when the job ends.
 
 ## Design decisions
@@ -82,7 +84,7 @@ Median time to fetch a page of 50 holdings:
 
 Measured with 20 requests, one after another, on a laptop with Docker and about 100,000 rows. I haven't measured concurrent load.
 
-There are 185 tests. The 68 integration tests run against a real PostgreSQL or Redis, with file storage and the job queue replaced by fakes. One test builds a file with 20% broken rows and checks that the totals and skipped lines match the known answer exactly.
+There are 189 tests. The 70 integration tests run against a real PostgreSQL or Redis, with file storage, the job queue and the LLM replaced by fakes. One test builds a file with 20% broken rows and checks that the totals and skipped lines match the known answer exactly.
 
 ## Run it
 
@@ -109,6 +111,7 @@ Interactive API docs are at http://127.0.0.1:8000/docs. For running tests and lo
 
 ## Known limits
 
+- PDF extraction has only been tried on one simple synthetic layout, and its accuracy hasn't been measured properly yet.
 - If a corrected file leaves out a holding, the old row stays in the database.
 - Webhooks can arrive more than once, so receivers need to ignore repeats.
 - Webhook URLs that point to private network addresses aren't blocked yet.
@@ -121,4 +124,4 @@ I used Claude as a tutor. It explained each concept and gave me partly finished 
 
 ## Next
 
-Reading holdings from PDF reports with an LLM and measuring its accuracy against known answers. After that, deployment to AWS.
+Checking extracted rows against the totals printed in the report, and measuring accuracy on harder PDF layouts. After that, deployment to AWS.
