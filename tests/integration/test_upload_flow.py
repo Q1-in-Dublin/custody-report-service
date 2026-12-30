@@ -587,7 +587,11 @@ def upload_pdf(client, content):
 
 def make_section(custodian, price="101.25"):
     row = ExtractedRow(
-        isin="US0378331005", quantity="1500", price=price, currency="USD"
+        isin="US0378331005",
+        quantity="1500",
+        price=price,
+        currency="USD",
+        value=None,
     )
     return ExtractedSection(
         custodian=custodian, valuation_date="2026-11-30", total=None, rows=[row]

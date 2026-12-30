@@ -9,6 +9,7 @@ class ExtractedRow(BaseModel):
     quantity: str | None
     price: str | None
     currency: str | None
+    value: str | None
 
 
 class ExtractedSection(BaseModel):
@@ -42,4 +43,5 @@ def to_rows(report: ExtractedReport) -> Iterator[dict]:
                 "quantity": row.quantity,
                 "price": row.price,
                 "currency": row.currency,
+                "value": row.value,
             }

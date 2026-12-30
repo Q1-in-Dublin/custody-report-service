@@ -7,6 +7,7 @@ from custody_report_service.validation import (
     fits_database,
     is_valid_currency,
     is_valid_isin,
+    matches,
 )
 
 
@@ -61,7 +62,12 @@ class Holding:
 
         if price <= 0:
             raise InvalidHoldingError(f"non-positive price: {row['price']!r}")
-
+        # Only PDF rows carry the printed value.
+        value = row.get("value")
+        if value is not None and not matches(quantity * price, value):
+            raise InvalidHoldingError(
+                f"quantity x price is {quantity * price}, but the report says {value}"
+            )
         currency = row.get("currency")
         if not is_valid_currency(currency):
             raise InvalidHoldingError(f"invalid currency: {currency!r}")
