@@ -22,11 +22,14 @@ from custody_report_service.pdf_text import extract_text
 from custody_report_service.queue import get_queue, get_redis
 from custody_report_service.repositories import deliveries as deliveries_repo
 from custody_report_service.repositories import documents as documents_repo
-from custody_report_service.repositories import holdings as holdings_repo
 from custody_report_service.repositories import idempotency as idempotency_repo
 from custody_report_service.repositories import jobs as jobs_repo
 from custody_report_service.repositories import reviews as reviews_repo
-from custody_report_service.services.holdings import parse_rows, upsert_holdings
+from custody_report_service.services.holdings import (
+    known_names,
+    parse_rows,
+    upsert_holdings,
+)
 from custody_report_service.services.reviews import split_report
 
 logger = logging.getLogger(__name__)
@@ -159,10 +162,10 @@ def _load_job(session: Session, job: dict, extractor: Extractor) -> int:
     items: list[dict] = []
     if job["storage_key"].endswith(".pdf"):
         report = extractor.extract(extract_text(data))
-        holdings, items = split_report(report, *_known_names(session))
+        holdings, items = split_report(report, *known_names(session))
     else:
         rows = normalize(data.decode("utf-8-sig"), FORMATS[job["custodian"]])
-        holdings, skipped = parse_rows(rows, *_known_names(session))
+        holdings, skipped = parse_rows(rows, *known_names(session))
 
     reviews_repo.insert_items(session, job["id"], items)
     rows_loaded = upsert_holdings(session, holdings)
@@ -179,12 +182,6 @@ def _load_job(session: Session, job: dict, extractor: Extractor) -> int:
             "skipped": skipped,
         },
     )
-
-
-def _known_names(session: Session) -> tuple[set[str], set[str]]:
-    """Currencies and custodians the database can store."""
-    currencies = holdings_repo.get_currencies(session)
-    return currencies, set(holdings_repo.get_custodian_ids(session))
 
 
 def _retry_delay(attempt: int) -> int:

@@ -1,7 +1,9 @@
 from datetime import date, datetime
 from decimal import Decimal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from custody_report_service.extraction import ExtractedRow
 
 
 class HoldingOut(BaseModel):
@@ -56,3 +58,25 @@ class JobOut(BaseModel):
     started_at: datetime | None
     finished_at: datetime | None
     result: JobResult | None = None
+
+
+class ReviewItemOut(BaseModel):
+    id: int
+    job_id: int
+    custodian: str | None
+    valuation_date: str | None
+    reason: str
+    rows: list[dict]
+    created_at: datetime
+
+
+class CorrectedSection(BaseModel):
+    """What the report really says, as read by a person."""
+
+    custodian: str
+    valuation_date: str
+    rows: list[ExtractedRow] = Field(min_length=1)
+
+
+class ReviewApproved(BaseModel):
+    rows_loaded: int

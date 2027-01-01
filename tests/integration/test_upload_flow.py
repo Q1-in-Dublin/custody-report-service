@@ -676,3 +676,94 @@ def test_section_with_a_missing_row_waits_for_review(client, extractor, connecti
     assert item.custodian == "Citi"
     assert item.reason == "rows do not add up to the printed total"
     assert item.rows[0]["price"] == "101.25"
+
+
+def hold_citi(client, extractor):
+    """Upload a report whose Citi section does not add up."""
+    extractor.report = ExtractedReport(sections=[make_section("Citi", total="1.00")])
+    return upload_pdf(client, make_pdf()).json()["job_id"]
+
+
+def test_reviewer_sees_what_is_waiting(client, extractor):
+    job_id = hold_citi(client, extractor)
+
+    response = client.get("/reviews")
+
+    assert response.status_code == 200
+    [item] = response.json()
+    assert item["job_id"] == job_id
+    assert item["custodian"] == "Citi"
+    assert item["rows"][0]["isin"] == "US0378331005"
+
+
+def test_another_key_cannot_see_my_reviews(client, extractor, issue_key):
+    hold_citi(client, extractor)
+    other = {"Authorization": f"Bearer {issue_key(['documents:write'])}"}
+
+    assert client.get("/reviews", headers=other).json() == []
+
+
+def approve(client, price="101.25"):
+    [item] = client.get("/reviews").json()
+    row = {
+        "isin": "US0378331005",
+        "quantity": "1500",
+        "price": price,
+        "currency": "USD",
+        "value": "151875.00",
+    }
+    body = {"custodian": "Citi", "valuation_date": "2026-11-30", "rows": [row]}
+    return item["id"], client.post(f"/reviews/{item['id']}/approve", json=body)
+
+
+def test_approved_rows_are_loaded(client, extractor):
+    hold_citi(client, extractor)
+
+    _, response = approve(client)
+
+    assert response.status_code == 200
+    assert response.json() == {"rows_loaded": 1}
+    assert client.get("/holdings").json()["total"] == 1
+    assert client.get("/reviews").json() == []
+
+
+def test_a_mistyped_price_is_refused_and_keeps_waiting(client, extractor):
+    hold_citi(client, extractor)
+
+    _, response = approve(client, price="110.25")
+
+    assert response.status_code == 422
+    assert "row 1: quantity x price" in response.json()["error"]["message"]
+    assert client.get("/holdings").json()["total"] == 0
+    assert len(client.get("/reviews").json()) == 1
+
+
+def test_an_item_is_approved_only_once(client, extractor):
+    hold_citi(client, extractor)
+    item_id, _ = approve(client)
+
+    again = client.post(f"/reviews/{item_id}/reject")
+
+    assert again.status_code == 404
+
+
+def test_rejected_rows_are_not_loaded(client, extractor):
+    hold_citi(client, extractor)
+    [item] = client.get("/reviews").json()
+
+    response = client.post(f"/reviews/{item['id']}/reject")
+
+    assert response.status_code == 204
+    assert client.get("/holdings").json()["total"] == 0
+    assert client.get("/reviews").json() == []
+
+
+def test_another_key_cannot_reject_my_review(client, extractor, issue_key):
+    hold_citi(client, extractor)
+    [item] = client.get("/reviews").json()
+    other = {"Authorization": f"Bearer {issue_key(['documents:write'])}"}
+
+    response = client.post(f"/reviews/{item['id']}/reject", headers=other)
+
+    assert response.status_code == 404
+    assert len(client.get("/reviews").json()) == 1
