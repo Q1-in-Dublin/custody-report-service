@@ -585,16 +585,16 @@ def upload_pdf(client, content):
     )
 
 
-def make_section(custodian, price="101.25"):
+def make_section(custodian, price="101.25", total="151875.00"):
     row = ExtractedRow(
         isin="US0378331005",
         quantity="1500",
         price=price,
         currency="USD",
-        value=None,
+        value="151875.00",
     )
     return ExtractedSection(
-        custodian=custodian, valuation_date="2026-11-30", total=None, rows=[row]
+        custodian=custodian, valuation_date="2026-11-30", total=total, rows=[row]
     )
 
 
@@ -660,3 +660,19 @@ def test_tiny_price_skips_only_that_row(client):
     result = job["result"]
     assert result["rows_loaded"] == 1
     assert [s["line"] for s in result["skipped"]] == [3]
+
+
+def test_section_with_a_missing_row_waits_for_review(client, extractor, connection):
+    extractor.report = ExtractedReport(
+        sections=[make_section("BNY"), make_section("Citi", total="999999.00")]
+    )
+
+    response = upload_pdf(client, make_pdf())
+
+    job = client.get(response.headers["Location"]).json()
+    assert job["status"] == "done"
+    assert job["result"]["rows_loaded"] == 1
+    item = connection.execute(text("SELECT * FROM review_items")).one()
+    assert item.custodian == "Citi"
+    assert item.reason == "rows do not add up to the printed total"
+    assert item.rows[0]["price"] == "101.25"

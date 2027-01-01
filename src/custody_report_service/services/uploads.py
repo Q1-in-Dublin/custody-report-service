@@ -2,7 +2,6 @@ import hashlib
 import json
 import logging
 import time
-from collections.abc import Iterable
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -16,7 +15,7 @@ from custody_report_service.errors import (
     JobNotFoundError,
     UnknownCustodianError,
 )
-from custody_report_service.extraction import Extractor, to_rows
+from custody_report_service.extraction import Extractor
 from custody_report_service.formats import FORMATS
 from custody_report_service.normalize import normalize
 from custody_report_service.pdf_text import extract_text
@@ -26,7 +25,9 @@ from custody_report_service.repositories import documents as documents_repo
 from custody_report_service.repositories import holdings as holdings_repo
 from custody_report_service.repositories import idempotency as idempotency_repo
 from custody_report_service.repositories import jobs as jobs_repo
+from custody_report_service.repositories import reviews as reviews_repo
 from custody_report_service.services.holdings import parse_rows, upsert_holdings
+from custody_report_service.services.reviews import split_report
 
 logger = logging.getLogger(__name__)
 
@@ -152,18 +153,18 @@ def process_upload(session: Session, job_id: int, extractor: Extractor) -> None:
         _handle_failure(session, job_id, attempt, exc)
 
 
-def _read_rows(job: dict, data: bytes, extractor: Extractor) -> Iterable[dict]:
-    if job["storage_key"].endswith(".pdf"):
-        return to_rows(extractor.extract(extract_text(data)))
-    return normalize(data.decode("utf-8-sig"), FORMATS[job["custodian"]])
-
-
 def _load_job(session: Session, job: dict, extractor: Extractor) -> int:
     data = storage.get_object(job["storage_key"])
-    rows = _read_rows(job, data, extractor)
-    currencies = holdings_repo.get_currencies(session)
-    custodians = set(holdings_repo.get_custodian_ids(session))
-    holdings, skipped = parse_rows(rows, currencies, custodians)
+    skipped: list[dict] = []
+    items: list[dict] = []
+    if job["storage_key"].endswith(".pdf"):
+        report = extractor.extract(extract_text(data))
+        holdings, items = split_report(report, *_known_names(session))
+    else:
+        rows = normalize(data.decode("utf-8-sig"), FORMATS[job["custodian"]])
+        holdings, skipped = parse_rows(rows, *_known_names(session))
+
+    reviews_repo.insert_items(session, job["id"], items)
     rows_loaded = upsert_holdings(session, holdings)
     return documents_repo.insert_document(
         session,
@@ -174,10 +175,16 @@ def _load_job(session: Session, job: dict, extractor: Extractor) -> int:
             "size_bytes": len(data),
             "custodian": job["custodian"],
             "rows_loaded": rows_loaded,
-            "rows_skipped": len(skipped),
+            "rows_skipped": len(skipped) + sum(len(item["rows"]) for item in items),
             "skipped": skipped,
         },
     )
+
+
+def _known_names(session: Session) -> tuple[set[str], set[str]]:
+    """Currencies and custodians the database can store."""
+    currencies = holdings_repo.get_currencies(session)
+    return currencies, set(holdings_repo.get_custodian_ids(session))
 
 
 def _retry_delay(attempt: int) -> int:
