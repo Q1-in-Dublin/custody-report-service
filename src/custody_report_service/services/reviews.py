@@ -1,3 +1,4 @@
+from redis import Redis
 from sqlalchemy.orm import Session
 
 from custody_report_service import cache
@@ -9,7 +10,6 @@ from custody_report_service.extraction import (
     total_matches,
 )
 from custody_report_service.models import Holding
-from custody_report_service.queue import get_redis
 from custody_report_service.repositories import reviews as reviews_repo
 from custody_report_service.schemas import CorrectedSection
 from custody_report_service.services.holdings import (
@@ -57,7 +57,11 @@ def reject(session: Session, item_id: int, api_key_id: int) -> None:
 
 
 def approve(
-    session: Session, item_id: int, api_key_id: int, section: CorrectedSection
+    session: Session,
+    redis: Redis,
+    item_id: int,
+    api_key_id: int,
+    section: CorrectedSection,
 ) -> int:
     """Load the rows a person corrected. They pass the same checks as any other."""
     _resolve(session, item_id, api_key_id, "approved")
@@ -67,7 +71,7 @@ def approve(
         raise InvalidReviewError(reasons)
     loaded = upsert_holdings(session, holdings)
     session.commit()
-    cache.bump_version(get_redis())
+    cache.bump_version(redis)
     return loaded
 
 

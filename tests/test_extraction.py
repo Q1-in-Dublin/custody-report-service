@@ -72,6 +72,7 @@ def test_total_matches_when_every_row_is_there():
         make_section(None, "7300.38"),
         make_section("7300.38", None),
         make_section("abc", "7300.38"),
+        make_section("7300.38", "1e1000000"),  # too big for Decimal
     ],
 )
 def test_total_does_not_match(section):

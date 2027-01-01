@@ -703,14 +703,14 @@ def test_another_key_cannot_see_my_reviews(client, extractor, issue_key):
     assert client.get("/reviews", headers=other).json() == []
 
 
-def approve(client, price="101.25"):
+def approve(client, price="101.25", value="151875.00"):
     [item] = client.get("/reviews").json()
     row = {
         "isin": "US0378331005",
         "quantity": "1500",
         "price": price,
         "currency": "USD",
-        "value": "151875.00",
+        "value": value,
     }
     body = {"custodian": "Citi", "valuation_date": "2026-11-30", "rows": [row]}
     return item["id"], client.post(f"/reviews/{item['id']}/approve", json=body)
@@ -777,3 +777,21 @@ def test_job_result_says_how_many_reviews_are_waiting(client, extractor):
     approve(client)
 
     assert client.get(f"/jobs/{job_id}").json()["result"]["reviews_pending"] == 0
+
+
+def test_approval_refreshes_the_cached_holdings_list(client, extractor):
+    hold_citi(client, extractor)
+    assert client.get("/holdings").json()["total"] == 0
+
+    approve(client)
+
+    assert client.get("/holdings").json()["total"] == 1
+
+
+def test_an_absurd_value_is_refused_not_a_crash(client, extractor):
+    hold_citi(client, extractor)
+
+    _, response = approve(client, value="1e1000000")
+
+    assert response.status_code == 422
+    assert len(client.get("/reviews").json()) == 1

@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
@@ -51,6 +51,6 @@ def total_matches(section: ExtractedSection) -> bool:
         return False
     try:
         added = sum(Decimal(row.value) for row in section.rows)
-    except (InvalidOperation, TypeError):
+    except (ArithmeticError, TypeError):
         return False
     return matches(added, section.total)

@@ -1,10 +1,12 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
+from redis import Redis
 from sqlalchemy.orm import Session
 
 from custody_report_service.database import get_session
 from custody_report_service.dependencies import get_api_key, require_scope
+from custody_report_service.queue import get_fast_redis
 from custody_report_service.schemas import (
     CorrectedSection,
     ReviewApproved,
@@ -34,9 +36,10 @@ def approve_review(
     item_id: int,
     section: CorrectedSection,
     session: Annotated[Session, Depends(get_session)],
+    redis: Annotated[Redis, Depends(get_fast_redis)],
     key: Annotated[dict, Depends(get_api_key)],
 ) -> ReviewApproved:
-    loaded = reviews_service.approve(session, item_id, key["id"], section)
+    loaded = reviews_service.approve(session, redis, item_id, key["id"], section)
     return ReviewApproved(rows_loaded=loaded)
 
 
