@@ -236,11 +236,13 @@ def get_job(session: Session, job_id: int, api_key_id: int) -> dict:
     rows_loaded = job.pop("rows_loaded")
     rows_skipped = job.pop("rows_skipped")
     skipped = job.pop("skipped")
+    reviews_pending = job.pop("reviews_pending")
 
     if job["document_id"] is not None:
         job["result"] = {
             "rows_loaded": rows_loaded,
             "rows_skipped": rows_skipped,
+            "reviews_pending": reviews_pending,
             "skipped": skipped,
         }
     return job

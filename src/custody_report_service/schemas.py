@@ -44,6 +44,7 @@ class JobAccepted(BaseModel):
 class JobResult(BaseModel):
     rows_loaded: int
     rows_skipped: int
+    reviews_pending: int
     skipped: list[SkippedRow]
 
 

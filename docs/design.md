@@ -26,9 +26,19 @@ Excel (one sheet per custodian plus a summary) and PDF (one section per custodia
 
 Text is extracted with pdfplumber in layout mode, which keeps column positions, so an empty cell shows up as a gap instead of disappearing. A file that isn't a PDF, or one with a scanned page, is rejected before any LLM call, because there is no way to tell how many rows the scanned page held.
 
-`GeminiExtractor` turns that text into typed rows behind an `Extractor` protocol, so another model can replace it. Rows with a missing or invalid value are skipped and reported, and the rest are kept. The SDK's own retries are off because the worker already retries.
+`GeminiExtractor` turns that text into typed rows behind an `Extractor` protocol, so another model can replace it. The SDK's own retries are off because the worker already retries.
 
-A PDF can hold several custodians, so it is uploaded without one and each section's own name is used. Rows from a custodian or currency the database doesn't know are skipped and reported. The worker ends its transaction before calling the model, so it doesn't hold a database connection for up to two minutes. Each call logs the model, duration and token counts, but never the report text.
+A PDF can hold several custodians, so it is uploaded without one and each section's own name is used. The worker ends its transaction before calling the model, so it doesn't hold a database connection for up to two minutes. Each call logs the model, duration and token counts, but never the report text.
+
+## Reviewing PDF rows
+
+A model can return a wrong number that still looks valid, so the numbers are checked against each other. Quantity times price must equal the value printed on the row, and the values in a section must add up to its printed total, both within 0.01. The prompt tells the model to copy these numbers and never calculate them. That is only a request, which is why both checks exist.
+
+If a section doesn't match its total, or has no total to compare with, the whole section is held, because there is no way to tell which row is wrong or missing. If only one row fails a check, or names a custodian or currency the database doesn't know, that row is held and the rest are loaded. Loading and holding happen in the same transaction. Held rows are stored in `review_items` as the model returned them, so a review doesn't need another model call.
+
+`GET /reviews` lists what is waiting. `POST /reviews/{id}/approve` takes the corrected rows, runs the same row checks on them and loads them. If a row still fails, the API returns `422` with the reason and the item stays in the queue. The section total isn't checked again, because the reviewer's reading of the report overrides it. `POST /reviews/{id}/reject` closes an item without loading anything. Both change an item only while it is `pending`, so a second request gets `404`.
+
+An item is visible to every API key with access to the job. `GET /jobs/{id}` shows how many are still waiting in `reviews_pending`; it is counted on each request, so it can't go out of date. `rows_skipped` is the number of rows not loaded when the job ran, including held ones, and doesn't change after a review.
 
 ## CLI
 
@@ -101,6 +111,7 @@ An end-to-end test generates a 100-row CSV with 20% corrupted rows, runs the pip
 - **The rate limit is not enforced while Redis is down.** The limiter fails open to keep the API available.
 - **Webhook URLs and secrets.** URLs must parse as `https://` with a host, but private network addresses are not blocked, and the secret is stored in plain text because the server needs it to sign.
 - **An idempotency key can stay stuck at `409`.** If putting the job on the queue fails after the key and the job were committed, the response is never stored, so retries with that key keep returning `409`. The job itself is picked up by the sweeper. A fix is planned.
-- **Skipped PDF rows are hard to find in the PDF.** For a PDF, `line` is the row's position in the extracted list, starting at 2, not a line or page in the file, and some reasons don't name the ISIN. The planned review queue will store the whole rejected row.
+- **Some extraction mistakes are not caught.** If the model leaves out a whole section, nothing in the remaining sections shows it. A held item also doesn't say which page it came from.
+- **Reviews leave no record of who decided.** An item keeps what the model read and its final status, but not the corrected rows, the API key that closed it or the time. If a corrected row has no printed value, its quantity times price check is skipped.
 - **A database error can put one row of data in the logs.** SQL parameters are hidden, but when PostgreSQL rejects a row it may quote that row in its own message. Rows are checked before the insert, so this should be rare.
 - **Files uploaded before the jobs table have no job row.** Re-uploading one of them is treated as new work and fails in the worker on the documents hash. A data migration will create `done` jobs for existing documents.

@@ -767,3 +767,13 @@ def test_another_key_cannot_reject_my_review(client, extractor, issue_key):
 
     assert response.status_code == 404
     assert len(client.get("/reviews").json()) == 1
+
+
+def test_job_result_says_how_many_reviews_are_waiting(client, extractor):
+    job_id = hold_citi(client, extractor)
+
+    assert client.get(f"/jobs/{job_id}").json()["result"]["reviews_pending"] == 1
+
+    approve(client)
+
+    assert client.get(f"/jobs/{job_id}").json()["result"]["reviews_pending"] == 0
