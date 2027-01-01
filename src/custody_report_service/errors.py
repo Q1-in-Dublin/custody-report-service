@@ -46,6 +46,16 @@ class JobNotFoundError(NotFoundError):
     code = "job_not_found"
 
 
+class ReviewItemNotFoundError(NotFoundError):
+    code = "review_item_not_found"
+
+
+class InvalidReviewError(Exception):
+    """The corrected rows still fail validation. Mapped to HTTP 422."""
+
+    code = "invalid_review"
+
+
 class IdempotencyKeyMismatchError(Exception):
     """The Idempotency-Key was already used for a different request. Mapped to 422."""
 

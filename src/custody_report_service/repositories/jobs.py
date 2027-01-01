@@ -10,7 +10,9 @@ INSERT_JOB = text("""
 GET_JOB = text("""
     SELECT j.id, j.sha256, j.custodian, j.filename, j.storage_key, j.status,
     j.document_id, j.error, j.created_at, j.started_at, j.finished_at,
-    d.rows_loaded, d.rows_skipped, d.skipped
+    d.rows_loaded, d.rows_skipped, d.skipped,
+    (SELECT COUNT(*) FROM review_items r
+     WHERE r.job_id = j.id AND r.status = 'pending') AS reviews_pending
     FROM jobs AS j
     LEFT JOIN documents d ON d.id = j.document_id
     WHERE j.id = :id

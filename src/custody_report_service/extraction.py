@@ -1,7 +1,10 @@
 from collections.abc import Iterator
+from decimal import Decimal
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict
+
+from custody_report_service.validation import matches
 
 
 class ExtractedRow(BaseModel):
@@ -9,6 +12,7 @@ class ExtractedRow(BaseModel):
     quantity: str | None
     price: str | None
     currency: str | None
+    value: str | None
 
 
 class ExtractedSection(BaseModel):
@@ -31,15 +35,22 @@ class Extractor(Protocol):
     def extract(self, text: str) -> ExtractedReport: ...
 
 
-def to_rows(report: ExtractedReport) -> Iterator[dict]:
-    """Flatten a report into rows that Holding.from_row can check."""
-    for section in report.sections:
-        for row in section.rows:
-            yield {
-                "custodian": section.custodian,
-                "valuation_date": section.valuation_date,
-                "isin": row.isin,
-                "quantity": row.quantity,
-                "price": row.price,
-                "currency": row.currency,
-            }
+def to_rows(section: ExtractedSection) -> Iterator[dict]:
+    """Flatten a section into rows that Holding.from_row can check."""
+    for row in section.rows:
+        yield {
+            "custodian": section.custodian,
+            "valuation_date": section.valuation_date,
+            **row.model_dump(),
+        }
+
+
+def total_matches(section: ExtractedSection) -> bool:
+    """True if the printed values of the rows add up to the printed total."""
+    if section.total is None:
+        return False
+    try:
+        added = sum(Decimal(row.value) for row in section.rows)
+    except (ArithmeticError, TypeError):
+        return False
+    return matches(added, section.total)

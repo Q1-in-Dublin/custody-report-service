@@ -12,13 +12,14 @@ from custody_report_service.errors import (
     IdempotencyKeyInUseError,
     IdempotencyKeyMismatchError,
     InvalidFileFormatError,
+    InvalidReviewError,
     NotFoundError,
     PermissionDeniedError,
     RateLimitedError,
     UnknownCustodianError,
     UnsupportedFileError,
 )
-from custody_report_service.routers import documents, holdings, jobs
+from custody_report_service.routers import documents, holdings, jobs, reviews
 from custody_report_service.storage import ensure_bucket
 
 logger = logging.getLogger(__name__)
@@ -34,6 +35,7 @@ app = FastAPI(title="custody-report-service", lifespan=lifespan)
 app.include_router(holdings.router)
 app.include_router(documents.router)
 app.include_router(jobs.router)
+app.include_router(reviews.router)
 
 
 def error_body(code: str, message: str, details: list | None = None) -> dict:
@@ -89,6 +91,11 @@ def invalid_file_format_handler(request: Request, exc: InvalidFileFormatError):
         status_code=422,
         content=error_body(exc.code, str(exc)),
     )
+
+
+@app.exception_handler(InvalidReviewError)
+def invalid_review_handler(request: Request, exc: InvalidReviewError):
+    return JSONResponse(status_code=422, content=error_body(exc.code, str(exc)))
 
 
 @app.exception_handler(DocumentConflictError)

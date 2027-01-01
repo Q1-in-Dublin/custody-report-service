@@ -1,6 +1,13 @@
+from decimal import Decimal
+
 import pytest
 
-from custody_report_service.validation import is_valid_isin, make_isin
+from custody_report_service.validation import (
+    fits_database,
+    is_valid_isin,
+    make_isin,
+    matches,
+)
 
 
 @pytest.mark.parametrize(
@@ -62,3 +69,10 @@ def test_invalid_isins(isin):
 )
 def test_make_isin_adds_correct_check_digit(base11, expected):
     assert make_isin(base11) == expected
+
+
+def test_a_number_too_big_for_decimal_fails_the_checks():
+    absurd = "1e1000000"
+
+    assert not matches(Decimal("1"), absurd)
+    assert not fits_database(Decimal(absurd))

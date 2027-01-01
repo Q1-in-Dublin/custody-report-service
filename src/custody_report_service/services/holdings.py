@@ -68,10 +68,17 @@ def upsert_holdings(session: Session, holdings: list[Holding]) -> int:
     return len(rows)
 
 
+def known_names(session: Session) -> tuple[set[str], set[str]]:
+    """Currencies and custodians the database can store."""
+    currencies = holdings_repo.get_currencies(session)
+    return currencies, set(holdings_repo.get_custodian_ids(session))
+
+
 def parse_rows(
     rows: Iterable[dict],
     currencies: set[str] | None = None,
     custodians: set[str] | None = None,
+    first_line: int = 2,
 ) -> tuple[list[Holding], list[dict]]:
     """Validate rows into holdings. Invalid rows are skipped with a reason.
 
@@ -79,7 +86,7 @@ def parse_rows(
     """
     holdings: list[Holding] = []
     skipped: list[dict] = []
-    for line_no, row in enumerate(rows, start=2):
+    for line_no, row in enumerate(rows, start=first_line):
         try:
             holding = Holding.from_row(row)
             if currencies is not None and holding.currency not in currencies:

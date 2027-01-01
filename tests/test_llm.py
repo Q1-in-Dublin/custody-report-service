@@ -87,7 +87,13 @@ def test_missing_key_raises(monkeypatch):
 
 
 def test_extract_turns_the_answer_into_a_report(fake_gemini):
-    row = {"isin": "US0433218197", "quantity": "433", "price": None, "currency": "USD"}
+    row = {
+        "isin": "US0433218197",
+        "quantity": "433",
+        "price": None,
+        "currency": "USD",
+        "value": "7300.38",
+    }
     section = {
         "custodian": "BNY",
         "valuation_date": "2026-11-30",

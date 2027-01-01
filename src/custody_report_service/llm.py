@@ -17,7 +17,7 @@ PROMPT = """You extract holdings from custodian reports.
 Rules:
 - Copy values from the text. Do not calculate or guess.
 - If a value is missing, use null.
-- Write quantity, price and total without thousand separators, for example 1200.50.
+- Write all numbers without thousand separators, for example 1200.50.
 - Write dates as YYYY-MM-DD.
 - Return every row."""
 
